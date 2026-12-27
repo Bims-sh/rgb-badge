@@ -3,8 +3,10 @@
 // lying still move it, and the face turns on the same springy neck to stay
 // level. Each mood has its face, and the calm one changes now and then. The
 // top button cheers it up and the bottom one makes it grumpy, more so when
-// pressed again soon; the middle one changes the colours.
+// pressed again soon; the middle one changes the colours. CAESAR stands at
+// the top, in the screen saver's letters.
 #pragma once
+#include "app_saver.h"  // saver_name_at()
 #include "badge_app.h"
 #include "mascot.h"
 
@@ -123,7 +125,7 @@ constexpr uint8_t KAO_THEME[KAO_THEMES][2][3] = {
     {{0, 0, 0}, {12, 12, 12}},   // rainbow and white
 };
 
-constexpr float KAO_X = 20, KAO_Y = 35;  // the face's middle on the matrix
+constexpr float KAO_X = 20, KAO_Y = 42;  // the face's middle on the matrix, low enough to leave the top to the name
 constexpr float KAO_TALL = 1.3f;         // the face's frame is taller than wide: the matrix is
 constexpr float KAO_SWAP_S = 0.16f;      // a change of face: squashed flat and back
 constexpr float KAO_POKE_S = 3;          // how long a poke's face stays
@@ -353,6 +355,25 @@ inline void kao_show(const KaoApp &a, float light, BadgeGrb grb) {
     }
 }
 
+// The name on black, in the colour of the small things. Drawn last, so what rises from the face passes behind it.
+inline void kao_name(const KaoApp &a, float light, BadgeGrb grb) {
+  const uint8_t dark[3] = {0, 0, 0};
+  uint8_t rgb[3];
+  for (int k = 0; k < 3; k++) rgb[k] = (uint8_t)fminf(KAO_THEME[a.theme][1][k] * light + 0.5f, LED_MAX_LEVEL);
+  for (int y = 0; y < SAVER_TOP; y++)
+    for (int x = 0; x < LED_W; x++) led_set(grb, x, y, saver_name_at(x, y) ? rgb : dark);
+}
+
+// One face by itself, for other apps: its middle at y, `size` of the full one. Clears the picture.
+inline void kao_pose(KaoApp &a, uint8_t face, float y, float size, float dt, float light, BadgeGrb grb) {
+  a.m.time += dt, a.face_t = face == a.shown ? a.face_t + dt : 0, a.shown = face;
+  memset(a.ink, 0, sizeof a.ink);
+  memset(a.accent, 0, sizeof a.accent);
+  KaoPen p = {KAO_X, y + 0.5f * sinf(a.m.time * 1.5f), {size, 0, 0, size * KAO_TALL}, 1};
+  kao_face(a, p, KAO_FACES[face], 1, a.face_t, a.m.time);
+  kao_show(a, light, grb);
+}
+
 inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   KaoApp &a = *(KaoApp *)state;
   Mascot &m = a.m;
@@ -406,6 +427,7 @@ inline void kaomoji_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
   memset(a.accent, 0, sizeof a.accent);
   kao_face(a, face, KAO_FACES[a.shown], lid, a.face_t, m.time);
   kao_show(a, f.light, grb);
+  kao_name(a, f.light, grb);
 }
 
 constexpr BadgeApp APP_KAOMOJI = {"KAOMOJI", BADGE_SHOW, sizeof(KaoApp), true, kaomoji_app_start, kaomoji_app_frame};
