@@ -45,4 +45,8 @@ be able to change them from a phone, whatever its browser.
   could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
 - Networks and passwords are stored unencrypted. Whoever has the badge and a USB cable can read them.
 - Bluetooth takes about 72 kB of internal RAM. Measured with the rail off: 90 kB were left with MEET on.
+- With WIFI on as well, `badge` had 22 kB left, less than the 30 kB the LEDs' DMA buffer needs, so the matrix could
+  not have started. The buffer is taken at boot now, and 40 kB that need not be fast (the stream's and the
+  microphone's buffers, a statistics table of Doom's) are in PSRAM or gone. Measured on cc:8c with MEET and
+  WIFI on and the rail off: 31 kB left after the LEDs' buffer. Not yet tried with the LEDs on.
 - Tried on the badge on 2026-12-27: opening the page from a PC, and scanning the QR code off the LEDs with a phone.

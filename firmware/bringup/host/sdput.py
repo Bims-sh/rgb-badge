@@ -5,7 +5,7 @@
 
 Speaks the firmware's F command (src/main.cpp). The board checks each file
 after writing it, and keeps the old one if anything goes wrong. The LEDs are
-off meanwhile. About 120 kB a second.
+off meanwhile. About 150 kB a second.
 """
 import sys
 import time

@@ -101,7 +101,7 @@ python3 test_badapple.py       # checks every frame the firmware reads against t
 The badge's mode (`src/core/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
 
 - In an app, all three side buttons belong to the app.
-- Holding the middle button for 2.5 s opens the menu (5 s in DASH and BLEND, where holding it is part of the game). A bar along the top row shows how long is left.
+- Holding the middle button for 2.5 s opens the menu (5 s in DASH, BLEND and DOOM, where holding it is part of the game). A bar along the top row shows how long is left.
 - In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI (off by default; on, the badge joins the strongest network in range of those listed in `src/wifi_secret.h`, such as home and a phone's hotspot, for OTA updates and streaming).
 - The menu closes on its own after 30 s.
 - The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up.

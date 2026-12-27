@@ -436,7 +436,7 @@ int main() {
     press(BADGE_BOTTOM);
     assert(b.set.brightness == BADGE_LEVELS - 1);
     // Where holding the middle button is part of the game, the menu takes longer to open.
-    for (const char *name : {"SNAKE", "DASH", "BLEND"}) {
+    for (const char *name : {"SNAKE", "DASH", "BLEND", "DOOM"}) {
       const float hold = strcmp(name, "SNAKE") ? BADGE_MENU_HOLD_LONG_S : BADGE_MENU_HOLD_S;
       badge_choose(b, badge_app_index(name));
       run(BADGE_MIDDLE, (int)(hold * 60) - 5);

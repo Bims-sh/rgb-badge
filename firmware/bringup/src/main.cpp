@@ -51,6 +51,13 @@
 // the 5 V rail on within the limits of rail_ok(). A bench tool for a trusted
 // network, so the BADGE build does not open it (docs/adr/0011).
 static void rail_off(const char *why);
+
+// Memory that need not be fast, for good: internal RAM is short with Bluetooth, Wi-Fi and Doom's engine in it.
+static void *big_buffer(size_t bytes) {
+  void *p = heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
+  return p ? p : heap_caps_calloc(1, bytes, MALLOC_CAP_INTERNAL);
+}
+
 static WiFiServer server(23);
 static Badge ui;  // the badge's mode (see ui_frame())
 static BeaconRadio beacons;
@@ -95,7 +102,8 @@ static struct Console : Stream {
 // left). A new client replaces the old one; a wrong password or a frame
 // without its mark ends the connection. The latest whole frame is kept.
 static const uint16_t STREAM_PORT = 7777;
-static uint8_t stream_picture[LED_W * LED_H * 3];
+static const size_t STREAM_PICTURE = LED_W * LED_H * 3, STREAM_FRAME = 4 + STREAM_PICTURE;
+static uint8_t *stream_picture, *stream_buf;  // both in PSRAM (setup())
 static uint32_t stream_at;  // millis() of the last whole frame, 0 before the first
 #if defined(STREAM_PASS) && defined(OTA_PASS)
 static_assert(__builtin_strcmp(STREAM_PASS, OTA_PASS), "STREAM_PASS is sent in the clear: it must not be OTA_PASS");
@@ -109,7 +117,6 @@ static_assert(sizeof STREAM_PASS > NET_PASS_MIN && sizeof STREAM_PASS <= NET_PAS
 static NetConfig net_config;
 static WiFiServer stream_server(STREAM_PORT);
 static WiFiClient stream_client;
-static uint8_t stream_buf[4 + sizeof stream_picture];
 static size_t stream_have;
 static bool stream_in;  // the password was right
 
@@ -127,15 +134,15 @@ static void stream_poll() {
       if (!stream_in) stream_client.stop();
       continue;
     }
-    int n = stream_client.read(stream_buf + stream_have, sizeof stream_buf - stream_have);
+    int n = stream_client.read(stream_buf + stream_have, STREAM_FRAME - stream_have);
     if (n <= 0) break;
-    if ((stream_have += n) < sizeof stream_buf) continue;
+    if ((stream_have += n) < STREAM_FRAME) continue;
     stream_have = 0;
     if (memcmp(stream_buf, "BDG1", 4)) {
       stream_client.stop();
       break;
     }
-    memcpy(stream_picture, stream_buf + 4, sizeof stream_picture);
+    memcpy(stream_picture, stream_buf + 4, STREAM_PICTURE);
     stream_at = millis() | 1;
   }
 }
@@ -769,13 +776,14 @@ static void mic_init() {
   con.printf("i2s init: %s\n", esp_err_to_name(e));
 }
 
-static int32_t mic_buf[2 * SPEC_N];  // 64 ms of interleaved stereo at 16 kHz
+static const size_t MIC_BUF_BYTES = 2 * SPEC_N * sizeof(int32_t);
+static int32_t *mic_buf;  // 64 ms of interleaved stereo at 16 kHz, in PSRAM (setup())
 
 // The ICS-43434 has LR tied to GND, so it talks in the left slot (WS low, even
 // samples). The right slot must read exactly 0: MIC_SD has a 100k pull-down.
 static void mic_report() {
   size_t got = 0;
-  i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, portMAX_DELAY);
+  i2s_channel_read(mic, mic_buf, MIC_BUF_BYTES, &got, portMAX_DELAY);
   size_t n = got / 4 / 2;
   double mean = 0, var = 0;
   int32_t right_max = 0;
@@ -796,12 +804,12 @@ static void mic_report() {
 // averaged over 16 windows of 64 ms. dBFS as in the report line, so a sine
 // of full scale reads -3.
 static void mic_spectrum() {
-  static float x[SPEC_N], acc[SPEC_N / 2 + 1];
+  static float *const x = (float *)big_buffer(SPEC_N * sizeof(float)), *const acc = (float *)big_buffer((SPEC_N / 2 + 1) * sizeof(float));
   const int windows = 16;
-  memset(acc, 0, sizeof acc);
+  memset(acc, 0, (SPEC_N / 2 + 1) * sizeof(float));
   for (int w = 0; w < windows; w++) {
     size_t got = 0;
-    i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, portMAX_DELAY);
+    i2s_channel_read(mic, mic_buf, MIC_BUF_BYTES, &got, portMAX_DELAY);
     double mean = 0;
     for (int i = 0; i < SPEC_N; i++) mean += mic_buf[2 * i] >> 8;
     mean /= SPEC_N;
@@ -827,8 +835,17 @@ static void mic_spectrum() {
 // there. 'C' also writes 1 MB to /probe.bin, reads it back and deletes it;
 // 'c' writes nothing. The FAT library of this build has no exFAT, which is
 // what cards above 32 GB are sold with. Blocks for a few seconds.
-static const int SD_CHUNK = 32768;
 static uint8_t *sd_buf;  // for the time of a check, in internal RAM, which the driver's DMA needs
+static int sd_chunk;     // its bytes: 32 kB, or less if there is no room
+static bool sd_buf_take() {
+  for (sd_chunk = 32768; sd_chunk >= 4096; sd_chunk /= 2)
+    if ((sd_buf = (uint8_t *)heap_caps_malloc(sd_chunk, MALLOC_CAP_DMA))) return true;
+  return false;
+}
+static void sd_buf_drop() {
+  free(sd_buf);
+  sd_buf = NULL;
+}
 
 // Reads a file to its end: its size, CRC-32 and the time the reads took.
 static bool sd_file_crc(const char *path, uint32_t *crc, size_t *bytes, uint32_t *us) {
@@ -838,7 +855,7 @@ static bool sd_file_crc(const char *path, uint32_t *crc, size_t *bytes, uint32_t
   ssize_t n;
   do {
     uint32_t t0 = micros();
-    n = read(fd, sd_buf, SD_CHUNK);
+    n = read(fd, sd_buf, sd_chunk);
     *us += micros() - t0;
     if (n > 0) {
       *crc = esp_rom_crc32_le(*crc, sd_buf, n);
@@ -851,23 +868,23 @@ static bool sd_file_crc(const char *path, uint32_t *crc, size_t *bytes, uint32_t
 
 static void sd_write_test() {
   const char *path = "/sd/probe.bin";
-  const int chunks = 32;  // 1 MB
+  const int chunks = (1 << 20) / sd_chunk;
   uint32_t sent = 0, got, us = 0, read_us;
   size_t bytes;
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   bool ok = fd >= 0;
   for (int i = 0; ok && i < chunks; i++) {
-    esp_fill_random(sd_buf, SD_CHUNK);
-    sent = esp_rom_crc32_le(sent, sd_buf, SD_CHUNK);
+    esp_fill_random(sd_buf, sd_chunk);
+    sent = esp_rom_crc32_le(sent, sd_buf, sd_chunk);
     uint32_t t0 = micros();
-    ok = write(fd, sd_buf, SD_CHUNK) == SD_CHUNK;
+    ok = write(fd, sd_buf, sd_chunk) == sd_chunk;
     us += micros() - t0;
   }
   if (fd >= 0) ok = close(fd) == 0 && ok;
-  bool same = ok && sd_file_crc(path, &got, &bytes, &read_us) && got == sent && bytes == (size_t)chunks * SD_CHUNK;
+  bool same = ok && sd_file_crc(path, &got, &bytes, &read_us) && got == sent && bytes == (size_t)chunks * sd_chunk;
   unlink(path);
   if (!ok) con.println("sd: writing probe.bin FAILED");
-  else con.printf("sd: wrote 1 MB at %.2f MB/s, read back %s\n", (double)chunks * SD_CHUNK / us, same ? "the same" : "DIFFERENT");
+  else con.printf("sd: wrote 1 MB at %.2f MB/s, read back %s\n", (double)chunks * sd_chunk / us, same ? "the same" : "DIFFERENT");
 }
 
 // The microSD socket: 1-bit SDMMC.
@@ -911,11 +928,11 @@ const uint8_t *badge_file(const char *name, size_t &bytes) {
   const uint32_t t0 = millis();
   int fd = open(path, O_RDONLY);
   const off_t size = fd < 0 ? -1 : lseek(fd, 0, SEEK_END);
-  uint8_t *via = (uint8_t *)heap_caps_malloc(16384, MALLOC_CAP_DMA);  // straight into PSRAM the driver would go sector by sector
-  if (size > 0 && size <= (off_t)MOST && via && lseek(fd, 0, SEEK_SET) == 0) file_bytes = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+  const bool room = sd_buf_take();  // straight into PSRAM the driver would go sector by sector
+  if (size > 0 && size <= (off_t)MOST && room && lseek(fd, 0, SEEK_SET) == 0) file_bytes = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
   bytes = 0;
-  for (ssize_t n; file_bytes && bytes < (size_t)size && (n = read(fd, via, 16384)) > 0; bytes += n) memcpy(file_bytes + bytes, via, min((size_t)n, (size_t)size - bytes));
-  heap_caps_free(via);
+  for (ssize_t n; file_bytes && bytes < (size_t)size && (n = read(fd, sd_buf, sd_chunk)) > 0; bytes += n) memcpy(file_bytes + bytes, sd_buf, min((size_t)n, (size_t)size - bytes));
+  sd_buf_drop();
   if (fd >= 0) close(fd);
   if (file_bytes && bytes != (size_t)size) badge_file_drop();
   if (file_bytes) con.printf("sd: %s, %u kB in %lu ms\n", name, (unsigned)(bytes / 1000), (unsigned long)(millis() - t0));
@@ -961,15 +978,14 @@ static void put_command(const String &line) {
   if (sscanf(line.c_str(), "%15s %lu %lx", name, &bytes, &crc) != 3 || !put_name_ok(name)) return (void)con.println("put: FAILED, not a name of 8.3 small letters, a size and a CRC-32");
   rail_off("a file for the card");
   if (!badge_sd_mount()) return (void)con.println("put: FAILED, no card");
-  sd_buf = (uint8_t *)heap_caps_malloc(SD_CHUNK, MALLOC_CAP_DMA);
   const char *wrong = "no memory";
-  if (sd_buf && Serial.setRxBufferSize(2 * PUT_CHUNK)) {
+  if (Serial.setRxBufferSize(2 * PUT_CHUNK) && sd_buf_take()) {  // in this order: the second takes what it can get
     Serial.setTimeout(5000);
     wrong = put_file(name, bytes, crc);
     Serial.setTimeout(1000);
   }
   Serial.setRxBufferSize(256);  // the usual one: internal RAM is short
-  free(sd_buf);
+  sd_buf_drop();
   if (wrong) con.printf("put: FAILED, %s\n", wrong);
   else con.printf("put: done, %s\n", name);
 }
@@ -982,8 +998,7 @@ static void sd_check(long mhz, bool write_too) {
   sdmmc_host_t host = SDMMC_HOST_DEFAULT();
   host.max_freq_khz = mhz > 0 ? mhz * 1000 : SDMMC_FREQ_DEFAULT;
   sdmmc_slot_config_t slot = sd_slot();
-  sd_buf = (uint8_t *)heap_caps_malloc(SD_CHUNK, MALLOC_CAP_DMA);
-  if (!sd_buf) {
+  if (!sd_buf_take()) {
     con.println("sd: no memory for the buffer");
     return;
   }
@@ -994,10 +1009,10 @@ static void sd_check(long mhz, bool write_too) {
   if (e == ESP_OK) {
     con.printf("sd: card %.8s, %.1f GB, clock %d kHz of %d asked for\n", card.cid.name,
                (double)card.csd.capacity * card.csd.sector_size / 1e9, card.real_freq_khz, host.max_freq_khz);
-    const int sectors = SD_CHUNK / card.csd.sector_size, chunks = 64;  // 2 MB
+    const int sectors = sd_chunk / card.csd.sector_size, chunks = (2 << 20) / sd_chunk;
     uint32_t t0 = micros();
     for (int i = 0; e == ESP_OK && i < chunks; i++) e = sdmmc_read_sectors(&card, sd_buf, i * sectors, sectors);
-    if (e == ESP_OK) con.printf("sd: first 2 MB read at %.2f MB/s\n", (double)chunks * SD_CHUNK / (micros() - t0));
+    if (e == ESP_OK) con.printf("sd: first 2 MB read at %.2f MB/s\n", (double)chunks * sd_chunk / (micros() - t0));
   }
   sdmmc_host_deinit();
   sdmmc_card_t *mounted = NULL;
@@ -1024,7 +1039,7 @@ static void sd_check(long mhz, bool write_too) {
     if (write_too) sd_write_test();
     esp_vfs_fat_sdcard_unmount("/sd", mounted);
   }
-  free(sd_buf);
+  sd_buf_drop();
 }
 
 // DATA1..DATA8 to the matrix connector. Each one feeds a 74AHCT1G125 input
@@ -1053,9 +1068,13 @@ static bool leds_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *
   return false;
 }
 
+static void leds_memory() {
+  if (!led_slots) led_slots = (uint8_t *)heap_caps_aligned_calloc(64, 1, LED_SLOT_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+}
+
 static bool leds_begin() {
   if (led_io) return true;
-  if (!led_slots) led_slots = (uint8_t *)heap_caps_aligned_calloc(64, 1, LED_SLOT_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+  leds_memory();
   esp_lcd_i80_bus_config_t bus = {};
   bus.dc_gpio_num = 8;
   bus.wr_gpio_num = 8;
@@ -1349,13 +1368,13 @@ static void link_report() {
 }
 
 // Memory for the apps: in internal RAM if asked and if that leaves enough
-// for the frame's DMA buffer (30 kB, taken at the first frame) and Wi-Fi,
+// for Wi-Fi and what the drivers take,
 // else in PSRAM. The BADGE build carries Doom's engine (69 kB): with the
 // probe's reserve the fluid would land in PSRAM, so with Wi-Fi off it keeps
 // back less. Wi-Fi switched on later, over an app in internal RAM, has that
 // much less to start with.
 void *badge_alloc(size_t bytes, bool fast) {
-  size_t reserve = wifi_wanted() || BADGE_APPS[ui.set.app].link ? 85000 : 40000;
+  size_t reserve = wifi_wanted() || BADGE_APPS[ui.set.app].link ? 55000 : 10000;
   void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + reserve ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
   return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 }
@@ -1410,13 +1429,13 @@ static void meet_poll() {
 // One frame. The frame drawn last time goes out while the next one is drawn.
 static void ui_frame() {
   static uint32_t frames, draw_us, since, next, last;
-  static float imu[6] = {0, 0, 0, 0, 1, 0}, samples[SPEC_N];
+  static float imu[6] = {0, 0, 0, 0, 1, 0}, *const samples = (float *)big_buffer(SPEC_N * sizeof(float));
   if (!leds_start()) return rail_off("badge: no frame");
   uint8_t b[12];
   if (!rd(IMU, 0x22, b, 12))  // gyroscope, 8.75 mdps per step at 250 dps, then accelerometer, 0.061 mg; else: as it was
     for (int i = 0; i < 6; i++) imu[i] = (int16_t)(b[2 * i + 1] << 8 | b[2 * i]) * (i < 3 ? 8.75e-3f : 0.061e-3f);
   size_t got = 0;
-  i2s_channel_read(mic, mic_buf, sizeof mic_buf, &got, 0);  // what has come in since the last frame
+  i2s_channel_read(mic, mic_buf, MIC_BUF_BYTES, &got, 0);  // what has come in since the last frame
   // The IMU's x and y point the other way from the matrix's (see MATRIX_ACC_X), so
   // turning about them is the other way round; its z is the matrix's. The
   // accelerometer reads up, not down: that cancels for x and y, and flips z (it
@@ -1493,6 +1512,9 @@ static void badge_power() {
 #endif
 
 void setup() {
+  stream_picture = (uint8_t *)big_buffer(STREAM_PICTURE), stream_buf = (uint8_t *)big_buffer(STREAM_FRAME);
+  mic_buf = (int32_t *)big_buffer(MIC_BUF_BYTES);
+  leds_memory();  // before Bluetooth and Wi-Fi can take it
   // A restart from software (OTA, a crash) does not reset the GPIOs, so the
   // buck's enable could still be driven high from before, with nothing
   // watching the rail.

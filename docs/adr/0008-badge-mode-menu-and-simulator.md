@@ -78,7 +78,7 @@ run them on the PC.
     touches only its own files.
 - **Controls, as the user set them:**
   - In an app, all three buttons belong to the app.
-  - Holding the middle button for 2.5 s opens the menu (5 s in DASH and BLEND). A bar along the top
+  - Holding the middle button for 2.5 s opens the menu (5 s in DASH, BLEND and DOOM). A bar along the top
     row shows how long is left.
   - A short middle press goes to the app when the button is released.
     Apps that need the press at once watch the held state.

@@ -1081,8 +1081,8 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
 
   `F<name> <bytes> <CRC-32>` puts a file on the card in the badge, over USB
   only; `host/sdput.py` speaks it (ADR 0016). It switches the rail off. After
-  it, and after Doom or a video, `c` works again only after a reset. Not yet
-  run on a board.
+  it, and after Doom or a video, `c` works again only after a reset. On
+  cc:8c the three videos took 24 s (2026-12-27).
 
   `f` is not a test but a toy: a little fluid on the matrix
   (`src/effects/fluid.h`, a particle and pressure-grid model, checked by
@@ -1146,7 +1146,8 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   (ADR 0015): a line a second with the other badge's name, the signal both
   ways, the distance by FTM, the zone, the shared clock and how many FTM
   sessions failed. Wi-Fi and MEET are off meanwhile, port 23 with them.
-  `x0` ends it. Not yet run on a board.
+  `x0` ends it. Run on cc:8c on 2026-12-27 without another badge: it starts
+  with 97 kB of internal RAM left and gives the radio back to Wi-Fi and MEET.
 
   For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/hardware/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together

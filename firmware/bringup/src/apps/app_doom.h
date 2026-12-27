@@ -225,4 +225,4 @@ inline void doom_app_frame(void *state, BadgeFrame &f, BadgeGrb grb) {
 #endif
 }
 
-constexpr BadgeApp APP_DOOM = {"DOOM", BADGE_PLAY, sizeof(DoomApp), true, doom_app_start, doom_app_frame};
+constexpr BadgeApp APP_DOOM = {"DOOM", BADGE_PLAY, sizeof(DoomApp), true, doom_app_start, doom_app_frame, true};
