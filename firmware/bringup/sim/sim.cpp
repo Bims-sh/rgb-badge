@@ -1,4 +1,4 @@
-// The badge's mode (src/badge.h) in the browser: built to WebAssembly by
+// The badge's mode (src/core/badge.h) in the browser: built to WebAssembly by
 // sim/serve.py, driven by sim/index.html, which hands over the buttons, the
 // tilt and the microphone each frame and draws the LEDs that come back.
 //
@@ -8,7 +8,7 @@
 // A reactor module: JS calls _initialize() once (static constructors), then
 // begin(). WASI imports the C library may pull in (snprintf) get stubs from the page.
 #include <stdlib.h>
-#include "badge.h"
+#include "core/badge.h"
 
 void *badge_alloc(size_t bytes, bool) { return malloc(bytes); }
 void badge_free(void *p) { free(p); }
@@ -53,5 +53,5 @@ EXPORT(sound_on) int sound_on() { return badge.set.sound; }
 EXPORT(menu_hold) float menu_hold() { return badge.hold; }
 EXPORT(app_count) int app_count() { return BADGE_APP_COUNT; }
 EXPORT(menu_line) int menu_line() { return badge.sel; }
-EXPORT(app_line) int app_line(int i) { return badge_line_of((int8_t)i); }
+EXPORT(app_line) int app_line(int i) { return badge_line_of(badge, (int8_t)i); }
 EXPORT(app_name) const char *app_name(int i) { return i >= 0 && i < BADGE_APP_COUNT ? BADGE_APPS[i].name : ""; }

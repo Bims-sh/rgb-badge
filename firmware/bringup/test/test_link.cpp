@@ -1,10 +1,10 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_link test/test_link.cpp && /tmp/test_link
-// Host check of src/link.h and the apps on it (RADAR, SYNC, DUEL, TAG): two whole badges with a
+// Host check of src/core/link.h and the apps on it (RADAR, SYNC, DUEL, TAG): two whole badges with a
 // radio between them that loses three packets in ten, and strangers who send whatever they like.
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
-#include "badge.h"
+#include "core/badge.h"
 
 void *badge_alloc(size_t n, bool) { return malloc(n); }
 void badge_free(void *p) { free(p); }
@@ -81,7 +81,7 @@ static void duel_round_of(int a, int b) {
 
 int main() {
   // The packet: only whole ones of this version from somebody else.
-  assert(strcmp(link_name(0xbb49cc8c), link_name(0xbb49cd10)));
+  assert(strcmp(link_nick(0xbb49cc8c), link_nick(0xbb49cd10)));
   both("RADAR");
   LinkPacket p = B.l.out;
   auto take = [&](const LinkPacket &q, int n) { return link_receive(A.l, (const uint8_t *)&q, n, -50, 1000); };

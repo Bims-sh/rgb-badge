@@ -11,7 +11,7 @@ captures the screen, and its ffmpeg filters double the colour and shrink it
 by area to the badge's 64 x 40 (or 40 x 64), cropped to fill. Each colour
 goes from sRGB to linear light and to an LED level, white at PEAK, as
 host/clip_art.py does. The badge's bench firmware (pdb) takes the frames on
-TCP port 7777 after the OTA password (from src/wifi_secret.h, or the
+TCP port 7777 after STREAM_PASS (from src/wifi_secret.h, or the
 BADGE_PASSWORD variable), switches to its STREAM app and keeps its LIGHT
 setting. Ctrl-C ends the stream; the badge goes back to waiting after 2 s.
 """
@@ -67,7 +67,9 @@ def bars(tall, fps):
 def password():
     if os.environ.get("BADGE_PASSWORD"):
         return os.environ["BADGE_PASSWORD"]
-    return re.search(r'OTA_PASS\s+"([^"]*)"', (ROOT / "src" / "wifi_secret.h").read_text()).group(1)
+    secret = ROOT / "src" / "wifi_secret.h"
+    found = secret.exists() and re.search(r'STREAM_PASS\s+"([^"]*)"', secret.read_text())
+    return found.group(1) if found else sys.exit("set BADGE_PASSWORD to the streaming password from the badge's settings page")
 
 
 def main():

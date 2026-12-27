@@ -1,12 +1,12 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_kaomoji test/test_kaomoji.cpp && /tmp/test_kaomoji
-// Host check of src/app_kaomoji.h: the faces for the mascot's moods, the pokes, the colour
+// Host check of src/apps/app_kaomoji.h: the faces for the mascot's moods, the pokes, the colour
 // themes, the change from one face to the next, and never above LED_MAX_LEVEL.
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include "badge_app.h"
-#include "app_kaomoji.h"
+#include "core/badge_app.h"
+#include "apps/app_kaomoji.h"
 
 static KaoApp a;
 static BadgeGrb grb;

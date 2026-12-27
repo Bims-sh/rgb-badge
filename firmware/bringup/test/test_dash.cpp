@@ -8,8 +8,8 @@
 #include <set>
 #include <tuple>
 #include <vector>
-#include "badge_app.h"
-#include "app_dash.h"
+#include "core/badge_app.h"
+#include "apps/app_dash.h"
 
 static DashApp a;
 static BadgeGrb grb;

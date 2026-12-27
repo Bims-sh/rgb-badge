@@ -1,11 +1,11 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_tower test/test_tower.cpp && /tmp/test_tower
-// TOWER (src/app_tower.h) on the host: moving and dropping the block,
+// TOWER (src/apps/app_tower.h) on the host: moving and dropping the block,
 // landing, the tower's lean under tilt and wind, the collapse, the score
 // and the best score.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_tower.h"
+#include "core/badge_app.h"
+#include "apps/app_tower.h"
 
 static BadgeGrb grb;
 static uint16_t best;

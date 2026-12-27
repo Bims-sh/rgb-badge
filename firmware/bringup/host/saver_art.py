@@ -1,4 +1,4 @@
-"""The screen saver's pictures, from art/saver/ to src/saver_art.h:
+"""The screen saver's pictures, from art/saver/ to src/art/saver_art.h:
 
     python3 host/saver_art.py [PREVIEW.png]
 
@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.join(HERE, "..", "art", "saver")
 W = 40                  # the matrix's width
-GAMMA, WHITE = 1.6, 12  # as the mascot's art (src/app_mascot.h): picture to LED levels
+GAMMA, WHITE = 1.6, 12  # as the mascot's art (src/apps/app_mascot.h): picture to LED levels
 EMOTE_WHITE = 10        # the emote fills most of the matrix: a little dimmer
 IRON_H = 24             # the iron is small, so that its smoke has room
 KEEP = 0.3              # the least cover of an LED that is drawn
@@ -164,7 +164,7 @@ def main(preview_path=None):
            f"const uint8_t SAVER_GREEN[3] = {green};\n\n" +
            "\n".join(table(name, art) for name, art in arts) +
            f"constexpr int SAVER_IRON_TIP_X = {tip[0]}, SAVER_IRON_TIP_Y = {tip[1]};  // the leftmost LED of the iron\n")
-    path = os.path.join(HERE, "..", "src", "saver_art.h")
+    path = os.path.join(HERE, "..", "src", "art", "saver_art.h")
     open(path, "w").write(out)
     for name, (w, h, leds) in arts:
         print(f"{name:9} {w} by {h}, {len(leds)} LEDs")

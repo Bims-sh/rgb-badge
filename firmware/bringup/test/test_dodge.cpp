@@ -1,11 +1,11 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_dodge test/test_dodge.cpp && /tmp/test_dodge
-// DODGE (src/app_dodge.h) on the host: the buttons, tilting, walls that
+// DODGE (src/apps/app_dodge.h) on the host: the buttons, tilting, walls that
 // block and hit, the score, the best score, the beat, and a player that
 // knows the rules surviving minutes of every pattern (the patterns are fair).
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_dodge.h"
+#include "core/badge_app.h"
+#include "apps/app_dodge.h"
 
 static BadgeGrb grb;
 static uint16_t best;

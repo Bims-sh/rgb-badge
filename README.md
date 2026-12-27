@@ -92,27 +92,33 @@ python3 test_badapple.py       # checks every frame the firmware reads against t
 
 ### Badge Firmware
 
-`firmware/bringup/` builds two firmwares for the PDB from one source. For Wi-Fi, create the git-ignored `src/wifi_secret.h` with `#define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}` (as many networks as wanted) and `#define OTA_PASS "..."`; without it both build without Wi-Fi.
+`firmware/bringup/` builds two firmwares for the PDB from one source. Networks and passwords are set on the badge's settings page (SETUP in its menu). To build some in, create the git-ignored `src/wifi_secret.h` with `#define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}` (as many networks as wanted) and `#define OTA_PASS "..."`. To stream pictures, add `#define STREAM_PASS "..."`. It must differ from `OTA_PASS`, because the stream sends it unencrypted.
 
 - `pdb`: the bring-up probe for the bench. It has a serial and Wi-Fi console with commands for the PD contract, the rail, the LEDs, the IMU, the microphone and the microSD card ([`docs/pdb-bringup-u2.md`](docs/pdb-bringup-u2.md)).
 - `badge`: the badge itself. Its Wi-Fi is off until the menu's WIFI line switches it on; then it takes OTA updates and streams, but opens no TCP console ([ADR 0011](docs/adr/0011-wifi-in-the-badge-build.md)). At boot it asks the power bank for its highest fixed contract up to 20 V, switches the 5 V rail on with a 6 A limit and starts the badge's mode. While the rail is off it tries again every 10 s ([ADR 0008](docs/adr/0008-badge-mode-menu-and-simulator.md)).
+- `bims`: `badge` with only the apps in its `custom_apps` list in `platformio.ini`, and only the name badge's scenes in `custom_scenes`, in that order (`allchat`, `motto`, `iron`, `logo`, `citizens`, `emote`). Copy it to make your own selection. Leaving out DOOM also leaves out its engine, which frees 69 kB of internal RAM.
 
-The badge's mode (`src/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
+The badge's mode (`src/core/badge.h`) runs one app at a time and has a menu for choosing the app and changing the settings:
 
 - In an app, all three side buttons belong to the app.
-- Holding the middle button for 5 s opens the menu. A bar along the top row shows how long is left.
+- Holding the middle button for 2.5 s opens the menu (5 s in DASH and BLEND, where holding it is part of the game). A bar along the top row shows how long is left.
 - In the menu, the top and bottom buttons move the cursor and the middle button chooses. The menu is one scrolling list under three headings: SHOW, PLAY and SET. SET has LIGHT (brightness, 8 steps; 4 is each app as tuned), SOUND (whether apps hear the microphone) and WIFI (off by default; on, the badge joins the strongest network in range of those listed in `src/wifi_secret.h`, such as home and a phone's hotspot, for OTA updates and streaming).
-- The menu closes on its own after 15 s.
-- The badge keeps the app, the settings and each game's best score over a power cycle.
+- The menu closes on its own after 30 s.
+- The badge keeps the app, the settings and each game's best score over a power cycle. They are stored by the app's name, so changing the app list does not mix them up.
+- MEET (off by default) sends the badge's name over Bluetooth and notices other badges that do the same: KAOMOJI reacts to them, and SAVER says hello. Knocking two badges together is a high five. Anyone nearby can read the name while it is on.
+- SETUP opens the settings page: name, colours, scenes, apps in the menu, networks and passwords. Scan the QR code on the matrix, or type the address under it. The badge uses a network it knows or, after 20 s, opens its own ([ADR 0014](docs/adr/0014-setup-and-the-settings-page.md)). Any button closes it. While WIFI is on, the page is there without SETUP too, for anyone on the same network, but networks and passwords only change while SETUP is open.
+- The name is `UWU` until it is set.
 - No frame shows any colour above 16 of 255.
 
-The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badge_app.h` is what an app may use):
+The sources are in `src/`: `core` (the mode, its menu and settings), `apps`, `art` (pictures and clips, mostly generated), `effects` (fluid, mascot, video) and `hardware` (LEDs, power, sound, Wi-Fi choice).
+
+The apps, one header each (`src/apps/app_<name>.h`, listed in `src/core/apps.h`; `src/core/badge_app.h` is what an app may use):
 
 | App | What it is | Buttons (top / middle / bottom) |
 |---|---|---|
-| SAVER | The name badge: CAESAR stands at the top at all times. Under it, scene follows scene, each with its own way in: All-Chat's ∞ with its colour snake (swirling in as LED particles) and its motto (scrolling up like chat), a smoking soldering iron that solders the words SOLDER WITH ME!, the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) with an eye that looks around and blinks (swirling in) and its motto (typed), and one of Caesar's emotes, which drives into frame and off again. `host/saver_art.py` converts `art/saver/` into `src/saver_art.h`; the name and the scenes are in `src/app_saver.h`. | previous scene / pause / next scene |
+| SAVER | The name badge: the owner's name stands at the top at all times. Under it, scene follows scene, each with its own way in: All-Chat's ∞ with its colour snake (swirling in as LED particles) and its motto (scrolling up like chat), a smoking soldering iron that solders the words SOLDER WITH ME!, the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) with an eye that looks around and blinks (swirling in) and its motto (typed), and one of Caesar's emotes, which drives into frame and off again. `host/saver_art.py` converts `art/saver/` into `src/art/saver_art.h`; the name and the scenes are in `src/apps/app_saver.h`. | previous scene / pause / next scene |
 | MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
-| KAOMOJI | CAESAR at the top, and under it big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
+| KAOMOJI | The owner's name at the top, and under it big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
 | FLUID | Water that stays level with the world | pour in / – / let out |
 | BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from flash (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
 | DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
@@ -149,16 +155,16 @@ for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t |
 
 #### Two badges
 
-RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network while one of these apps runs, and takes no OTA update or stream until it is left ([ADR 0012](docs/adr/0012-two-badges.md)).
+RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network and pauses MEET while one of these apps runs: no OTA update, stream or settings page until it is left ([ADR 0015](docs/adr/0015-two-badges.md)).
 
 - To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
 - The distance comes from the radio's time of flight and is good to a metre or two at best. The radio cannot tell the direction. Knock the badges together once in RADAR to set the distance to 0; each badge keeps that.
-- How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/link.h`. These are first guesses, not yet tried on the badges.
+- How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/core/link.h`. These are first guesses, not yet tried on the badges.
 - `x1` on the USB console runs the radio without an app and prints a line a second, for trying distances without a power bank; `x0` ends it.
 
 #### Streaming
 
-`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb`, and with the `badge` build while its WIFI setting is on. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after the OTA password from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
+`host/stream.py` puts the PC's screen, or a part of it, on the badge over Wi-Fi at 30 frames a second (up to about 40). It works with the bench firmware `pdb`, and with the `badge` build while its WIFI setting is on. It captures with `wf-recorder`, so it needs a Wayland compositor with wlr-screencopy (Hyprland, Sway). It shrinks the picture by area, doubles the colour, and turns it from sRGB into the LEDs' linear light. The badge takes the frames on TCP port 7777 after `STREAM_PASS` from `src/wifi_secret.h` (or `BADGE_PASSWORD`), switches to STREAM, and keeps its LIGHT setting ([ADR 0010](docs/adr/0010-picture-stream-over-wifi.md)).
 
 ```bash
 cd firmware/bringup
@@ -171,7 +177,7 @@ python3 host/stream.py check                   # the conversion, without a badge
 
 #### Simulator
 
-`firmware/bringup/sim/` runs `src/badge.h` in the browser. The page compiles the same C++ to WebAssembly and shows it on a 40 × 64 LED matrix. It has the three buttons (also on the arrow keys and Enter), tilt, lying flat, shaking and the PC's microphone. Its editor saves the files in `src/` and rebuilds; build errors appear on the page. A button flashes the `badge` build to a board on USB. The server answers only on 127.0.0.1 and never shows `src/wifi_secret.h`. It needs clang with the wasm32 target, wasm-ld and a WASI sysroot (Arch: `clang lld wasi-libc`; set `WASI_SYSROOT` if it is not in `/usr/share/wasi-sysroot`), and `nix develop` does not provide them yet.
+`firmware/bringup/sim/` runs `src/core/badge.h` in the browser. The page compiles the same C++ to WebAssembly and shows it on a 40 × 64 LED matrix. It has the three buttons (also on the arrow keys and Enter), tilt, lying flat, shaking and the PC's microphone. Its editor saves the files in `src/` and rebuilds; build errors appear on the page. A button flashes the `badge` build to a board on USB. The server answers only on 127.0.0.1 and never shows `src/wifi_secret.h`. It needs clang with the wasm32 target, wasm-ld and a WASI sysroot (Arch: `clang lld wasi-libc`; set `WASI_SYSROOT` if it is not in `/usr/share/wasi-sysroot`), and `nix develop` does not provide them yet.
 
 ```bash
 python3 firmware/bringup/sim/serve.py        # then open http://127.0.0.1:8000/

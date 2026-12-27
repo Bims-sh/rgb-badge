@@ -1,5 +1,5 @@
 // g++ -std=c++17 -O2 -Wall -Wextra -Isrc -o /tmp/test_doom test/test_doom.cpp && /tmp/test_doom
-// The Doom app's side (src/app_doom.h) against a fake engine behind the same
+// The Doom app's side (src/apps/app_doom.h) against a fake engine behind the same
 // doom_badge_* functions as doom/doomgeneric_badge.c: when it starts the
 // engine, the pace of the tics, what the buttons and the tilt send in each of
 // Doom's modes, the picture, the health bar and the tally.
@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #define BADGE_DOOM
-#include "app_doom.h"
+#include "apps/app_doom.h"
 
 // The fake engine.
 static int starts, ticks, last_turn, last_forward, mode_now = DOOM_OFF, health = 100, tally[3];

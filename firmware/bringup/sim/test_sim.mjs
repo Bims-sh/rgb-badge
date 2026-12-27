@@ -56,7 +56,7 @@ try {
   assert.ok(Math.max(...px) <= 16, "nothing above level 16");
   leds(2, 5 * 60 + 2);
   leds(0);
-  assert.equal(sim.menu_open(), 1, "middle held 5 s opens the menu");
+  assert.equal(sim.menu_open(), 1, "middle held 2.5 s opens the menu");
   // Down the menu to the fluid (the cursor skips the headings), and choose it.
   for (let i = 0; i < 40 && sim.menu_line() !== sim.app_line(FLUID); i++) leds(4), leds(0);
   leds(2), leds(0);
@@ -68,10 +68,10 @@ try {
 
   // The files: the badge's sources, never the Wi-Fi secret.
   const files = await (await fetch(base + "/files")).json();
-  assert.ok(files.includes("src/badge.h") && files.includes("sim/sim.cpp"));
+  assert.ok(files.includes("src/core/badge.h") && files.includes("sim/sim.cpp"));
   assert.ok(!files.some((f) => f.includes("wifi_secret")));
   assert.equal((await fetch(base + "/file?name=src/wifi_secret.h")).status, 404);
-  assert.equal((await fetch(base + "/file?name=../src/badge.h")).status, 404);
+  assert.equal((await fetch(base + "/file?name=../src/core/badge.h")).status, 404);
   assert.equal((await post("/file?name=src/wifi_secret.h", "x")).status, 404);
 
   // The guards: a POST without the header, a request for another Host.

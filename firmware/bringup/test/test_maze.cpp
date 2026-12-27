@@ -4,8 +4,8 @@
 // the levels in time, holes, the clock, the score and the best.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_maze.h"
+#include "core/badge_app.h"
+#include "apps/app_maze.h"
 
 static MazeApp a;
 static BadgeGrb grb;

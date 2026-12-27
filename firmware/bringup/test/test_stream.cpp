@@ -1,9 +1,9 @@
-// Host check of src/app_stream.h:
+// Host check of src/apps/app_stream.h:
 //   g++ -std=c++17 -O2 -Isrc -o /tmp/test_stream test/test_stream.cpp && /tmp/test_stream
 #include <cassert>
 #include <cstdio>
-#include "badge_app.h"
-#include "app_stream.h"
+#include "core/badge_app.h"
+#include "apps/app_stream.h"
 
 int main() {
   static uint8_t grb[LANES][LANE_LEDS * 3], picture[LED_W * LED_H * 3];

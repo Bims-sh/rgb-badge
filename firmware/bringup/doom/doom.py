@@ -1,4 +1,4 @@
-"""PlatformIO post-script for env:badge: Doom's engine in the firmware (src/app_doom.h).
+"""PlatformIO post-script for env:badge: Doom's engine in the firmware (src/apps/app_doom.h).
 
 Fetches doomgeneric (GPL-2.0-or-later) at the pinned commit into .pio/doomgeneric
 (git-ignored), applies doom/doomgeneric.patch (the engine's biggest tables from
@@ -16,6 +16,10 @@ import subprocess
 from pathlib import Path
 
 Import("env")  # noqa: F821
+
+apps = env.GetProjectOption("custom_apps", "")  # noqa: F821
+if apps and "DOOM" not in re.split(r"[\s,]+", apps.upper()):
+    Return()  # noqa: F821
 
 URL = "https://github.com/ozkl/doomgeneric"
 COMMIT = "e257a09527062bfb986b6e5e0780839b6cbd5b71"  # as in test_animations/matrix_test/doom/Makefile

@@ -2,8 +2,8 @@
 // The flapper's rules on the host: flapping on the button's edge or a jerk, gaps, scoring, game over and the best score.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_flap.h"
+#include "core/badge_app.h"
+#include "apps/app_flap.h"
 
 static FlapApp a;
 static BadgeGrb grb;

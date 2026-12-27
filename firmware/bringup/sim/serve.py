@@ -1,6 +1,6 @@
 """The badge simulator's server: serve.py [PORT]   (then open http://127.0.0.1:8000/)
 
-Serves sim/index.html and src/badge.h built to WebAssembly (sim/sim.cpp),
+Serves sim/index.html and src/core/badge.h built to WebAssembly (sim/sim.cpp),
 from the sources as they are on disk at each load. The page edits the
 sources in src/ and sim/sim.cpp through it, and flashes the badge build
 (`pio run -e badge -t upload`). Listens on 127.0.0.1 only. It writes files
@@ -22,8 +22,8 @@ SECRET = "wifi_secret.h"
 
 
 def editable():
-    """Editable files by name relative to firmware/bringup: src/*.h, src/*.cpp and sim/sim.cpp."""
-    names = [f"src/{p.name}" for p in sorted((ROOT / "src").iterdir()) if p.suffix in (".h", ".cpp") and p.name != SECRET]
+    """Editable files by name relative to firmware/bringup: the .h and .cpp files under src/, and sim/sim.cpp."""
+    names = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "src").rglob("*")) if p.suffix in (".h", ".cpp") and p.name != SECRET]
     return names + ["sim/sim.cpp"]
 
 

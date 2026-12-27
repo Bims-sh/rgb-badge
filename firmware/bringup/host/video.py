@@ -1,4 +1,4 @@
-"""The coder for src/video.h: frames of palette colours to the codes the badge
+"""The coder for src/effects/video.h: frames of palette colours to the codes the badge
 plays, and the header that holds them. host/badapple_art.py and
 host/doomdemo_record.py use it; run alone, it checks itself:
 
@@ -50,7 +50,7 @@ def code(frames, key):
 
 
 def decode(data, count):
-    """The frames back from data, as src/video.h decodes them."""
+    """The frames back from data, as src/effects/video.h decodes them."""
     pix, frames, s = bytearray(N), [], 0
     for _ in range(count):
         i = last = 0
@@ -90,7 +90,7 @@ def c_string(data, width=96):
 
 
 def write_header(path, name, about, palette, frames, key, fps, by):
-    """src/<name>_art.h: the palette (LED levels), the frames coded, and NAME_VIDEO for src/video.h."""
+    """src/<name>_art.h: the palette (LED levels), the frames coded, and NAME_VIDEO for src/effects/video.h."""
     data, keys = code(frames, key)
     up = name.upper()
     rows = ", ".join("{%d, %d, %d}" % tuple(c) for c in palette)

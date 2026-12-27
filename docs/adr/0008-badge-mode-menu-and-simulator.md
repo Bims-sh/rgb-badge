@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-21
-- Changed by: ADR 0011 (Wi-Fi in the `badge` build, off by default)
+- Changed by: ADR 0011 (Wi-Fi in the `badge` build, off by default), ADR 0012 (settings by name, source folders)
 
 ## Context
 
@@ -60,15 +60,15 @@ run them on the PC.
 ## Decision
 
 - **The badge's mode is plain C++ without Arduino, one header per job:**
-  - `src/badge_app.h` is the contract for an app: a `BadgeApp` (name, menu
+  - `src/core/badge_app.h` is the contract for an app: a `BadgeApp` (name, menu
     group, size of its state, start and frame functions) and the
     `BadgeFrame` it gets each frame. The frame carries dt, the acceleration
     and turning in the matrix's frame, the microphone's samples, the
     buttons held and pressed, the LIGHT factor and the app's best score.
     The file also has drawing helpers: a 3 × 5 font and sideways pictures.
-  - Each app is one header, `src/app_<name>.h`. `src/apps.h` lists the
+  - Each app is one header, `src/apps/app_<name>.h`. `src/core/apps.h` lists the
     apps in menu order, and the first one is what a new badge shows.
-  - `src/badge.h` is the core. It runs one app at a time plus the menu,
+  - `src/core/badge.h` is the core. It runs one app at a time plus the menu,
     and draws into the lanes' GRB buffer.
   - The core gives each app one zeroed block of memory from the platform
     (`badge_alloc()`, internal RAM or PSRAM as the app asks) and frees it
@@ -78,7 +78,7 @@ run them on the PC.
     touches only its own files.
 - **Controls, as the user set them:**
   - In an app, all three buttons belong to the app.
-  - Holding the middle button for 5 s opens the menu. A bar along the top
+  - Holding the middle button for 2.5 s opens the menu (5 s in DASH and BLEND). A bar along the top
     row shows how long is left.
   - A short middle press goes to the app when the button is released.
     Apps that need the press at once watch the held state.
@@ -92,7 +92,7 @@ run them on the PC.
   - Nine lines fit, and the list scrolls to keep the cursor in the middle.
   - Text uses a 3 × 5 font. The cursor line is lime, the others grey, the
     headings amber.
-  - After 15 s without a button press the menu closes and returns to the app.
+  - After 30 s without a button press the menu closes and returns to the app.
   - The app, the brightness, the sound setting and each app's best score
     are kept in NVS.
 - **Power:**

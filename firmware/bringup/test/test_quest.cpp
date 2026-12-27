@@ -7,8 +7,8 @@
 #include <map>
 #include <tuple>
 #include <vector>
-#include "badge_app.h"
-#include "app_quest.h"
+#include "core/badge_app.h"
+#include "apps/app_quest.h"
 
 static QuestApp a;
 static BadgeGrb grb;

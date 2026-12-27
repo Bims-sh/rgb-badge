@@ -9,7 +9,7 @@ and crops the middle, at FPS frames a second. The LEDs' light is linear in
 the level, so each colour goes from sRGB to linear light and then to a
 level, white at PEAK. That gives the contrast back and draws less current
 than mapping the values straight (Crysis: 0.4 A on average against 0.65).
-Then a palette of 128 and the codes of src/video.h, as Doom's demo does
+Then a palette of 128 and the codes of src/effects/video.h, as Doom's demo does
 (host/doomdemo_record.py): a pixel keeps its colour while the new one is
 next to it. 48 s at 24 frames a second take about 0.7 MB of flash.
 """
@@ -42,8 +42,8 @@ def convert(path, name, start=0.0, seconds=45.0, fps=24, out=None):
     shown = frames.copy()
     for n in range(1, len(frames)):
         shown[n] = np.where(close(palette[shown[n - 1]], palette[frames[n]]), shown[n - 1], frames[n])
-    size, _ = video.write_header(out or ROOT / "src" / f"{name}_art.h", name,
-                                 f"{Path(path).name} from {start} s, {len(shown)} frames at {fps} a second, for src/app_{name}.h.",
+    size, _ = video.write_header(out or ROOT / "src" / "art" / f"{name}_art.h", name,
+                                 f"{Path(path).name} from {start} s, {len(shown)} frames at {fps} a second, for src/apps/app_{name}.h.",
                                  palette.tolist(), shown, 2 * fps, fps, "host/clip_art.py")
     return len(shown), size
 

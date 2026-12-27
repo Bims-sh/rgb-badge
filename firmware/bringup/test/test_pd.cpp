@@ -1,17 +1,17 @@
-// Host check of src/pd.h, src/led.h, src/spectrum.h, src/fluid.h, src/mascot.h and src/badge.h:
+// Host check of src/hardware/pd.h, src/hardware/led.h, src/hardware/spectrum.h, src/effects/fluid.h, src/effects/mascot.h and src/core/badge.h:
 //   g++ -std=c++17 -O2 -Isrc -o /tmp/test_pd test/test_pd.cpp && /tmp/test_pd
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
-#include "badge.h"
-#include "fluid.h"
-#include "led.h"
-#include "mascot.h"
-#include "pd.h"
-#include "spectrum.h"
-#include "wifi_pick.h"
+#include "core/badge.h"
+#include "effects/fluid.h"
+#include "hardware/led.h"
+#include "effects/mascot.h"
+#include "hardware/pd.h"
+#include "hardware/spectrum.h"
+#include "hardware/wifi_pick.h"
 #include <string>
 
 // The badge's mode asks its platform for memory; this one counts the blocks
@@ -303,7 +303,7 @@ int main() {
   listen(0.02f, 0.2f);
   assert(beat);
 
-  // The badge's mode (src/badge.h): a menu over the apps (src/apps.h).
+  // The badge's mode (src/core/badge.h): a menu over the apps (src/core/apps.h).
   {
     static Badge b;
     static uint8_t out[LANES][LANE_LEDS * 3];
@@ -317,8 +317,8 @@ int main() {
     auto press = [&](uint8_t button) { run(button, 1); };
     auto menu = [&] { run(BADGE_MIDDLE, (int)(BADGE_MENU_HOLD_S * 60) + 1); };
     auto go = [&](int8_t line) {  // down the menu to a line
-      for (int i = 0; i < 2 * BADGE_LINES_MAX && b.sel != badge_line_of(line); i++) press(BADGE_BOTTOM);
-      assert(b.sel == badge_line_of(line));
+      for (int i = 0; i < 2 * BADGE_LINES_MAX && b.sel != badge_line_of(b, line); i++) press(BADGE_BOTTOM);
+      assert(b.sel == badge_line_of(b, line));
     };
     auto lit = [&](int y0, int y1) {
       int n = 0;
@@ -346,7 +346,7 @@ int main() {
       for (const char *c = app.name; *c; c++) assert(badge_glyph(*c));
     }
     // Settings as from a store that was never written: an app it does not have, no brightness.
-    b.set = {200, 0, 7, 9, {}};
+    b.set = {200, 0, 7, 9, {}, 0, "", 5, {}};
     badge_begin(b, 1);
     assert(b.set.app == 0 && b.set.brightness == 1 && b.set.sound == 1 && b.set.wifi == 1 && !b.menu);
     assert(BADGE_DEFAULTS.wifi == 0);  // Wi-Fi is off until the menu switches it on
@@ -364,7 +364,7 @@ int main() {
     for (int i = 0; i < (int)(BADGE_MENU_HOLD_S * 60) - 30; i++) in.buttons = BADGE_MIDDLE, badge_frame(b, in, out);
     assert(!b.menu && led_pixel(out, 0, 0)[0] && !led_pixel(out, LED_W - 1, 0)[0]);
     run(BADGE_MIDDLE, 31);
-    assert(b.menu && b.sel == badge_line_of(MASCOT) && lit(0, LED_H) < 700);
+    assert(b.menu && b.sel == badge_line_of(b, MASCOT) && lit(0, LED_H) < 700);
     bool cursor = false, grey = false;
     for (int y = 0; y < LED_H; y++) {
       const uint8_t *c = led_pixel(out, 0, y), *t = led_pixel(out, 4, y);
@@ -391,23 +391,37 @@ int main() {
     press(BADGE_MIDDLE);
     assert(b.edit);
     for (int i = 0; i < 10; i++) press(BADGE_TOP);
-    assert(b.set.brightness == BADGE_LEVELS && b.sel == badge_line_of(BADGE_LINE_LIGHT));
+    assert(b.set.brightness == BADGE_LEVELS && b.sel == badge_line_of(b, BADGE_LINE_LIGHT));
     press(BADGE_MIDDLE);
     assert(!b.edit);
     // Sound on and off with a middle press; the cursor skips the headings and wraps round.
     go(BADGE_LINE_SOUND);
     press(BADGE_MIDDLE);
     assert(b.set.sound == 0);
-    // Wi-Fi the same, on and off again; the last line, so the cursor wraps from it to the first app.
+    // Wi-Fi the same, on and off again.
     go(BADGE_LINE_WIFI);
     press(BADGE_MIDDLE);
     assert(b.set.wifi == 1);
     press(BADGE_MIDDLE);
     assert(b.set.wifi == 0);
+    // Meeting other badges too.
+    go(BADGE_LINE_MEET);
+    press(BADGE_MIDDLE);
+    assert(b.set.meet == 1);
+    press(BADGE_MIDDLE);
+    assert(b.set.meet == 0);
+    // SETUP stops the app and shows its screen until a button; the last line, so the cursor wraps.
+    go(BADGE_LINE_SETUP);
+    press(BADGE_MIDDLE);
+    assert(b.setup && !b.live && !b.menu && badge_blocks == 0);
+    press(BADGE_TOP);
+    assert(!b.setup && b.live && !b.menu && badge_blocks == 1);
+    menu();
+    go(BADGE_LINE_SETUP);
     press(BADGE_BOTTOM);
     assert(b.sel == 1);
     press(BADGE_TOP);
-    assert(b.sel == badge_line_of(BADGE_LINE_WIFI));
+    assert(b.sel == badge_line_of(b, BADGE_LINE_SETUP));
     // Left alone, the menu closes on the app it was opened over, now brighter but never above LED_MAX_LEVEL.
     run(0, (int)(BADGE_MENU_IDLE_S * 60) + 2);
     assert(!b.menu && b.set.app == FLUID);
@@ -420,6 +434,15 @@ int main() {
     assert(b.set.app == MASCOT && b.live && badge_blocks == 1);
     press(BADGE_BOTTOM);
     assert(b.set.brightness == BADGE_LEVELS - 1);
+    // Where holding the middle button is part of the game, the menu takes longer to open.
+    for (const char *name : {"SNAKE", "DASH", "BLEND"}) {
+      const float hold = strcmp(name, "SNAKE") ? BADGE_MENU_HOLD_LONG_S : BADGE_MENU_HOLD_S;
+      badge_choose(b, badge_app_index(name));
+      run(BADGE_MIDDLE, (int)(hold * 60) - 5);
+      assert(!b.menu);
+      run(BADGE_MIDDLE, (int)(hold * 60) + 1);
+      assert(b.menu);
+    }
     // No memory for an app: the menu stays open instead, and the app can be chosen again later.
     badge_end(b);
     assert(badge_blocks == 0);
@@ -447,7 +470,7 @@ int main() {
         in.acc[0] = sinf(a) + (i % 300 < 20 ? (i & 1 ? 0.6f : -0.6f) : 0), in.acc[1] = cosf(a), in.acc[2] = i > 900 ? 1 : 0;
         in.gyro[0] = 30 * sinf(i * 0.01f), in.gyro[1] = 40 * cosf(i * 0.013f), in.gyro[2] = 0.24f * i;
         in.sound = noise, in.sound_n = i % 2 ? 267 : 0, in.seed = i * 2654435761u;
-        in.buttons = (uint8_t)((i / 7) % 8 & ~(i % 400 < 300 ? 0 : BADGE_MIDDLE));  // the middle one never held for 5 s
+        in.buttons = (uint8_t)((i / 7) % 8 & ~(i % 400 < 300 ? 0 : BADGE_MIDDLE));  // the middle one never held for 2.5 s
         badge_frame(b, in, out);
         assert(peak() <= LED_MAX_LEVEL && !b.menu);
       }
@@ -459,7 +482,7 @@ int main() {
     in = {1 / 60.0f, {0, 1, 0}, {0, 0, 0}, nullptr, 0, 0, 1, nullptr};
   }
 
-  // Wi-Fi (src/wifi_pick.h): of the known networks a scan found, the strongest; none found, none.
+  // Wi-Fi (src/hardware/wifi_pick.h): of the known networks a scan found, the strongest; none found, none.
   {
     const WifiNetwork known[] = {{"home", "a"}, {"phone", "b"}};
     std::string ssid[] = {"cafe", "home", "phone", "home"};
