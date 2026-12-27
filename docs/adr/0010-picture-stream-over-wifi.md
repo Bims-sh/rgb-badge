@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-21
-- Changed by: ADR 0011 (the `badge` build streams too, while its Wi-Fi is on)
+- Changed by: ADR 0011 (the `badge` build streams too, while its Wi-Fi is on), ADR 0012 (the stream has its own password)
 
 ## Context
 
@@ -33,7 +33,7 @@ apps get their input through `BadgeInput` (ADR 0008).
 - **Guards:**
   - A wrong password, or a frame without its mark, ends the connection.
   - A new client replaces the old one.
-- **The STREAM app** (`src/app_stream.h`) shows the picture times LIGHT,
+- **The STREAM app** (`src/apps/app_stream.h`) shows the picture times LIGHT,
   never above level 16. When a stream starts, the badge switches to it
   (`badge_choose()`).
 - **`host/stream.py` does the picture work on the PC.**

@@ -1,5 +1,5 @@
 // g++ -std=c++17 -O2 -Wall -Wextra -Isrc -o /tmp/test_video test/test_video.cpp && /tmp/test_video
-// The videos from flash (src/video.h): the decoder on a made-up video, then
+// The videos from flash (src/effects/video.h): the decoder on a made-up video, then
 // Bad Apple and the Doom demo as the apps play them: every frame decodes to
 // the byte its keyframe says, seeking lands on the picture playing gets, the
 // clock runs at the video's rate, the buttons pause and skip (to keyframes),
@@ -8,9 +8,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <vector>
-#include "badge_app.h"
-#include "app_badapple.h"
-#include "app_doomdemo.h"
+#include "core/badge_app.h"
+#include "apps/app_badapple.h"
+#include "apps/app_doomdemo.h"
 
 static BadgeGrb grb;
 

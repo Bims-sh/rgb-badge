@@ -2,8 +2,8 @@
 // The memory game's rules on the host: the shown sequence, the five inputs (tilts with hysteresis), rounds, mistakes, the best.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_echo.h"
+#include "core/badge_app.h"
+#include "apps/app_echo.h"
 
 static EchoApp a;
 static BadgeGrb grb;

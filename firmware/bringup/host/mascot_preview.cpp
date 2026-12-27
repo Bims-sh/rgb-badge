@@ -1,4 +1,4 @@
-// The mascot without a badge: runs src/mascot.h through a script and writes
+// The mascot without a badge: runs src/effects/mascot.h through a script and writes
 // the frames, for host/mascot_preview.py to turn into a picture.
 //
 //   g++ -std=c++17 -O2 -Isrc -o /tmp/mascot_preview host/mascot_preview.cpp
@@ -10,7 +10,7 @@
 // 40 by 64 LEDs, red, green and blue as the levels the LEDs would get.
 #include <cstdio>
 #include <cstdlib>
-#include "mascot.h"
+#include "effects/mascot.h"
 
 int main(int argc, char **argv) {
   static Mascot m;

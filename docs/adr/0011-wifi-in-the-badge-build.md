@@ -4,6 +4,7 @@
 - Date: 2026-12-22
 - Changes: ADR 0008 (the `badge` build had no Wi-Fi) and ADR 0010 (the
   stream was in the bench build only)
+- Changed by: ADR 0012 (the stream has its own password, settings are stored by name), ADR 0014 (networks are set on a page)
 
 ## Context
 
@@ -41,7 +42,7 @@ The badge goes to 40C3, a network nobody should trust.
   off, when it turns off. The bench build is always on, as before.
 - **Several networks.** `wifi_secret.h` lists them in `WIFI_NETWORKS`
   (home and a phone's hotspot). Both builds scan in the background and join
-  the strongest listed network in range (`src/wifi_pick.h`). A link down
+  the strongest listed network in range (`src/hardware/wifi_pick.h`). A link down
   for 15 s, or a join that does not come up, scans again. `WiFiMulti` does
   the same, but its `run()` blocks for seconds, which would stall the frames
   and trip the watchdog. Networks are only added by rebuilding: with three

@@ -4,8 +4,8 @@
 // player who stands under the nearest bot, fires and steps aside from shots clears waves.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_defend.h"
+#include "core/badge_app.h"
+#include "apps/app_defend.h"
 
 static DefendApp a;
 static BadgeGrb grb;

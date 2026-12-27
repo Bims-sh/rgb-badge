@@ -9,7 +9,9 @@
 #include <math.h>
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
 #include <esp_heap_caps.h>
+#include <lwip/sockets.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
 #include <driver/sdmmc_host.h>
@@ -21,13 +23,19 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <Preferences.h>
-#include "badge.h"
-#include "led.h"
-#include "pd.h"
-#include "spectrum.h"
-#include "wifi_pick.h"
-// Git-ignored. Two lines: #define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"}
-// (as many as wanted) and #define OTA_PASS "...". Without the file the probe builds without Wi-Fi.
+#include "apps/app_mascot.h"
+#include "apps/app_saver.h"
+#include "core/badge.h"
+#include "core/settings_store.h"
+#include "hardware/beacon_radio.h"
+#include "hardware/led.h"
+#include "hardware/pd.h"
+#include "hardware/setup_portal.h"
+#include "hardware/spectrum.h"
+#include "hardware/wifi_pick.h"
+// Git-ignored and optional: what a badge starts with until its settings page has saved networks.
+// #define WIFI_NETWORKS {"SSID", "password"}, {"SSID", "password"} (at most NET_MAX), #define OTA_PASS "..."
+// for updates, and #define STREAM_PASS "..." for the picture stream.
 #if __has_include("wifi_secret.h")
 #include "wifi_secret.h"
 #endif
@@ -41,9 +49,10 @@
 static void rail_off(const char *why);
 static WiFiServer server(23);
 static Badge ui;  // the badge's mode (see ui_frame())
+static BeaconRadio beacons;
 // Wi-Fi: the bench build always, the BADGE build while the menu's WIFI line is on.
 #ifdef BADGE
-static bool wifi_wanted() { return ui.set.wifi; }
+static bool wifi_wanted() { return ui.set.wifi || ui.setup; }
 #else
 static bool wifi_wanted() { return true; }
 #endif
@@ -56,20 +65,42 @@ static struct Console : Stream {
   size_t write(uint8_t c) override { return write(&c, 1); }
   size_t write(const uint8_t *b, size_t n) override {
     Serial.write(b, n);
-    if (net.connected()) net.write(b, n);
+    if (net.connected()) net_write(b, n);
     return n;
+  }
+  // WiFiClient::write() would hold loop() for 10 s if the client stopped reading.
+  void net_write(const uint8_t *b, size_t n) {
+    static const uint32_t STALL_MS = 500;
+    for (uint32_t t0 = millis(); n;) {
+      int sent = send(net.fd(), b, n, MSG_DONTWAIT);
+      if (sent > 0) {
+        b += sent, n -= sent;
+        continue;
+      }
+      if ((sent < 0 && errno != EAGAIN) || millis() - t0 > STALL_MS) return net.stop();
+      delay(5);
+    }
   }
 } con;
 
 // Pictures for the STREAM app (host/stream.py), on their own TCP port: the
-// client sends the OTA password and a newline, then frames of "BDG1" and
+// client sends the streaming password and a newline, then frames of "BDG1" and
 // 7680 LED levels (red, green, blue for each LED, row by row from the top
 // left). A new client replaces the old one; a wrong password or a frame
 // without its mark ends the connection. The latest whole frame is kept.
 static const uint16_t STREAM_PORT = 7777;
 static uint8_t stream_picture[LED_W * LED_H * 3];
 static uint32_t stream_at;  // millis() of the last whole frame, 0 before the first
-#ifdef WIFI_NETWORKS
+#if defined(STREAM_PASS) && defined(OTA_PASS)
+static_assert(__builtin_strcmp(STREAM_PASS, OTA_PASS), "STREAM_PASS is sent in the clear: it must not be OTA_PASS");
+#endif
+#ifdef OTA_PASS
+static_assert(sizeof OTA_PASS > NET_PASS_MIN && sizeof OTA_PASS <= NET_PASS_MAX + 1, "OTA_PASS needs 8 to 63 characters");
+#endif
+#ifdef STREAM_PASS
+static_assert(sizeof STREAM_PASS > NET_PASS_MIN && sizeof STREAM_PASS <= NET_PASS_MAX + 1, "STREAM_PASS needs 8 to 63 characters");
+#endif
+static NetConfig net_config;
 static WiFiServer stream_server(STREAM_PORT);
 static WiFiClient stream_client;
 static uint8_t stream_buf[4 + sizeof stream_picture];
@@ -85,7 +116,7 @@ static void stream_poll() {
         stream_buf[stream_have++] = (uint8_t)c;
         continue;
       }
-      stream_in = c == '\n' && stream_have == strlen(OTA_PASS) && !memcmp(stream_buf, OTA_PASS, stream_have);
+      stream_in = c == '\n' && stream_have == strlen(net_config.stream) && !memcmp(stream_buf, net_config.stream, stream_have);
       stream_have = 0;
       if (!stream_in) stream_client.stop();
       continue;
@@ -102,43 +133,67 @@ static void stream_poll() {
     stream_at = millis() | 1;
   }
 }
-#endif
 
-// Call often. On the network while wifi_wanted(), off it when not (the
-// BADGE build's default, docs/adr/0011). It joins the strongest of WIFI_NETWORKS in range,
-// found by a scan in the background (WiFiMulti's would hold the frames for
-// seconds). A link lost for NET_RESCAN_MS scans again, as does a join that
-// does not come up. Once joined it starts OTA, the picture stream and, in the
-// bench build only, the TCP console; a new client replaces the old one.
-static void net_poll() {
-#ifdef WIFI_NETWORKS
-  bool want = wifi_wanted();
-  static const WifiNetwork NETWORKS[] = {WIFI_NETWORKS};
-  static const int NETWORK_COUNT = sizeof NETWORKS / sizeof NETWORKS[0];
+// The badge's own name on a network, by its hardware address.
+static void net_name(char name[SETUP_LINE_MAX + 1]) {
+  snprintf(name, SETUP_LINE_MAX + 1, "BADGE-%04X", (unsigned)(ESP.getEfuseMac() >> 32 & 0xFFFF));
+}
+
+static bool net_on, net_up, net_own;  // the radio is on; joined, with the services running; it is the badge's own network
+
+static void net_services_start() {
+#ifndef BADGE
+  server.begin();
+#endif
+  char name[SETUP_LINE_MAX + 1];
+  net_name(name);
+  if (MDNS.begin(name)) MDNS.addService("http", "tcp", 80);
+  if (net_config.stream[0]) stream_server.begin();
+  if (net_config.ota[0]) {
+    ArduinoOTA.setMdnsEnabled(false);  // it would start the one above again
+    ArduinoOTA.setPassword(net_config.ota);
+    ArduinoOTA.onStart([] {
+      rail_off("OTA update");  // nothing watches the rail during the upload
+      disableLoopWDT();  // the upload holds loop() for some 40 s
+    });
+    ArduinoOTA.onError([](ota_error_t) { enableLoopWDT(); });  // on success the board restarts
+    ArduinoOTA.begin();
+  }
+  net_up = true;
+  con.printf("wifi: %s, %u kB internal RAM left\n", WiFi.localIP().toString().c_str(),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
+}
+
+static void net_services_stop() {
+  MDNS.end(), ArduinoOTA.end(), con.net.stop(), server.end(), stream_client.stop(), stream_server.end();
+  net_up = false;
+}
+
+static void net_stop() {
+  if (net_up) net_services_stop();
+  WiFi.scanDelete();
+  if (net_own) WiFi.softAPdisconnect(true);
+  WiFi.disconnect(true);  // and the radio off
+  WiFi.mode(WIFI_OFF);
+  net_on = net_own = false;
+  con.println("wifi: off");
+}
+
+// Joins the strongest known network in range, found by a scan in the background (WiFiMulti's would
+// hold the frames for seconds). A link lost for NET_RESCAN_MS scans again, as does a join that does
+// not come up.
+static void net_join(bool fresh) {
   static const uint32_t NET_RESCAN_MS = 15000;
-  static bool on, up;
   static uint32_t scan_at;
-  if (want && !on) {
-    WiFi.mode(WIFI_STA);
-    // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
-    // than lwIP's TCP window, so the stream crawled at 3 frames a second.
-    WiFi.setSleep(false);
-    on = true, scan_at = millis();
-  }
-  if (!want && on) {
-    if (up) ArduinoOTA.end(), stream_client.stop(), stream_server.end(), con.net.stop(), server.end();
-    WiFi.scanDelete();
-    WiFi.disconnect(true);  // and the radio off
-    on = up = false;
-    con.println("wifi: off");
-  }
-  if (!on) return;
+  if (fresh) scan_at = millis();
   int16_t scanned = WiFi.scanComplete();
   if (WiFi.status() == WL_CONNECTED) {
     scan_at = millis() + NET_RESCAN_MS;
   } else if (scanned >= 0) {
-    int best = wifi_pick(NETWORKS, NETWORK_COUNT, scanned, [](int i) { return WiFi.SSID(i); }, [](int i) { return WiFi.RSSI(i); });
-    if (best >= 0) WiFi.begin(NETWORKS[best].ssid, NETWORKS[best].pass), con.printf("wifi: joining %s\n", NETWORKS[best].ssid);
+    WifiNetwork known[NET_MAX];
+    for (int i = 0; i < net_config.n; i++) known[i] = {net_config.nets[i].ssid, net_config.nets[i].pass};
+    int best = wifi_pick(known, net_config.n, scanned, [](int i) { return WiFi.SSID(i); }, [](int i) { return WiFi.RSSI(i); });
+    if (best >= 0) WiFi.begin(known[best].ssid, known[best].pass), con.printf("wifi: joining %s\n", known[best].ssid);
     WiFi.scanDelete();
     scan_at = millis() + NET_RESCAN_MS;
   } else if (scanned != WIFI_SCAN_RUNNING && (int32_t)(millis() - scan_at) >= 0) {
@@ -146,31 +201,120 @@ static void net_poll() {
     WiFi.scanNetworks(true);
     scan_at = millis() + NET_RESCAN_MS;  // and again then if it failed to start
   }
-  if (!up && WiFi.status() == WL_CONNECTED) {
-#ifndef BADGE
-    server.begin();
-#endif
-    stream_server.begin();
-    ArduinoOTA.setPassword(OTA_PASS);
-    ArduinoOTA.onStart([] {
-      rail_off("OTA update");  // nothing watches the rail during the upload
-#ifdef BADGE
-      disableLoopWDT();  // the upload holds loop() for some 40 s
-#endif
-    });
-#ifdef BADGE
-    ArduinoOTA.onError([](ota_error_t) { enableLoopWDT(); });  // on success the board restarts
-#endif
-    ArduinoOTA.begin();
-    up = true;
-    con.printf("wifi: %s, %u kB internal RAM left\n", WiFi.localIP().toString().c_str(),
-               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
+}
+
+// Call often. On the network while wifi_wanted(), off it when not (the BADGE build's default,
+// docs/adr/0011). Once joined it starts OTA, the picture stream and, in the bench build only, the
+// TCP console; a new client replaces the old one.
+static void net_poll() {
+  if (!wifi_wanted() || (net_own && !ui.setup)) {
+    if (net_on) net_stop();
+    return;
   }
-  if (!up) return;
-  ArduinoOTA.handle();
+  if (net_own) return;
+  const bool fresh = !net_on;
+  if (fresh) {
+    WiFi.mode(WIFI_STA);
+    // Modem sleep put 70-90 ms on every round trip, and a streamed frame is more
+    // than lwIP's TCP window, so the stream crawled at 3 frames a second. Beside
+    // Bluetooth it has to sleep (meet_poll()).
+    WiFi.setSleep(beacons.running());
+    net_on = true;
+  }
+  net_join(fresh);
+  if (!net_up && WiFi.status() == WL_CONNECTED) net_services_start();
+  if (!net_up) return;
+  if (net_config.ota[0]) ArduinoOTA.handle();
   if (server.hasClient()) con.net = server.accept();
-  stream_poll();
-#endif
+  if (net_config.stream[0]) stream_poll();
+}
+
+static ConfigScenes built_in_scenes() {
+  static const char *names[SAVER_BUILT_IN];
+  for (int i = 0; i < SAVER_BUILT_IN; i++) names[i] = SAVER_SCENES[i].name;
+  return {names, SAVER_BUILT_IN};
+}
+static SetupPortal portal(built_in_scenes());
+static Preferences settings;
+
+static BadgeSettings ui_saved;
+static void settings_keep() {
+  if (!memcmp(&ui.set, &ui_saved, sizeof ui_saved)) return;
+  if (!settings_save(settings, ui.set, ui_saved)) con.println("badge: settings NOT saved");
+  ui_saved = ui.set;  // tried once per change, so a failing store is not written 60 times a second
+}
+
+// The badge's own network, for when none it knows is there: its name and the code are on the matrix.
+static bool setup_own_network() {
+  char name[SETUP_LINE_MAX + 1];
+  net_name(name);
+  if (net_on) net_stop();
+  net_on = net_own = WiFi.mode(WIFI_AP) && WiFi.softAP(name, portal.password());
+  return net_own;
+}
+
+static void setup_show() {
+  SetupScreen &screen = ui.screen;
+  screen = {};
+  if (net_own) {
+    net_name(screen.lines[0]), strcpy(screen.lines[1], "PASSWORD"), strcpy(screen.lines[2], portal.password());
+    return setup_qr(screen, (String("WIFI:T:WPA;S:") + screen.lines[0] + ";P:" + portal.password() + ";;").c_str());
+  }
+  IPAddress ip = WiFi.localIP();
+  snprintf(screen.lines[0], sizeof screen.lines[0], "%u.%u.", ip[0], ip[1]);
+  snprintf(screen.lines[1], sizeof screen.lines[1], "%u.%u", ip[2], ip[3]);
+  setup_qr(screen, portal.url().c_str());
+}
+
+// What the page changed, on the running badge.
+static void page_apply(const BadgeSettings &was, const NetConfig &net_was) {
+  if (ui.set.meet != was.meet) meet_begin(ui.meet);
+  if (ui.set.app != was.app && ui.live) badge_choose(ui, ui.set.app);
+  settings_keep();
+  if (!memcmp(&net_config, &net_was, sizeof net_config)) return;
+  if (!net_save(settings, net_config)) con.println("page: networks NOT saved");
+  if (net_up) net_services_stop(), net_services_start();  // with the new passwords
+}
+
+// The settings page, for as long as the badge is on a network.
+static void page_poll() {
+  static const uint32_t RETRY_MS = 2000;
+  static uint32_t tried_at;
+  const bool joined = net_up && WiFi.status() == WL_CONNECTED, reachable = net_own || joined;
+  const IPAddress at = net_own ? WiFi.softAPIP() : WiFi.localIP();
+  const BadgeSettings was = ui.set;
+  const NetConfig net_was = net_config;
+  if (portal.exchange(ui.set, net_config)) page_apply(was, net_was);
+  if (portal.running()) {
+    if (!reachable || !portal.serves(at)) portal.stop();
+  } else if (reachable && millis() - tried_at > RETRY_MS) {
+    tried_at = millis();
+    if (portal.start(at, net_own))
+      con.printf("page: http://%s, %u kB internal RAM left\n", at.toString().c_str(), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
+  }
+}
+
+// SETUP: shows how to reach the page, which may then change networks and passwords too. Without a
+// known network for SETUP_JOIN_MS the badge opens its own.
+static void setup_poll() {
+  static const uint32_t SETUP_JOIN_MS = 20000;
+  static bool open, shown;
+  static uint32_t since;
+  if (!ui.setup) {
+    if (open) portal.close_setup(), open = false;
+    return;
+  }
+  if (!open) open = true, shown = false, since = millis(), portal.open_setup();
+  if (portal.setup_over()) return badge_setup_close(ui);
+  if (shown) return;
+  const bool joined = !net_own && net_up && WiFi.status() == WL_CONNECTED;
+  if (!joined && !net_own) {
+    if (net_config.n && millis() - since < SETUP_JOIN_MS) return;
+    if (!setup_own_network()) return badge_setup_close(ui);
+  }
+  if (!portal.serves(net_own ? WiFi.softAPIP() : WiFi.localIP())) return;  // page_poll() starts it
+  setup_show();
+  shown = true;
 }
 
 static const uint8_t EXPECTED[] = {0x41, 0x48, 0x49, 0x52, 0x6A};  // INA226, TMP102 x2, AP33772S, IMU
@@ -336,9 +480,21 @@ static void reg_dump(Print &out, uint8_t addr) {
 static const uint8_t PD = 0x52;
 
 // One AP33772S register of 1 or 2 bytes (little-endian), -1 on a bus error.
+// For the readings the rail depends on: the AP33772S now and then disturbs a transfer on this
+// bus, and one lost read is no reason to cut the power. Values that arrive are never read twice.
+static int rd_retry(uint8_t addr, uint8_t reg, uint8_t *buf, size_t n) {
+  static const int TRIES = 3;
+  int e = 0;
+  for (int i = 0; i < TRIES; i++) {
+    if (!(e = rd(addr, reg, buf, n))) return 0;
+    delay(1);
+  }
+  return e;
+}
+
 static long pd_reg(uint8_t reg, int n) {
   uint8_t b[2] = {};
-  return rd(PD, reg, b, n) ? -1 : b[0] | b[1] << 8;
+  return rd_retry(PD, reg, b, n) ? -1 : b[0] | b[1] << 8;
 }
 
 // The voltage last negotiated (VREQ, 50 mV per step), negative on a bus error.
@@ -451,7 +607,7 @@ static bool rail_read(double &volts, double &amps, double tmp[2]) {
   const uint8_t src[4][2] = {{0x41, 0x02}, {0x41, 0x01}, {0x48, 0x00}, {0x49, 0x00}};
   for (int i = 0; i < 4; i++) {
     uint8_t b[2];
-    if (rd(src[i][0], src[i][1], b, 2)) return false;
+    if (rd_retry(src[i][0], src[i][1], b, 2)) return false;
     v[i] = (int16_t)(b[0] << 8 | b[1]);
   }
   volts = v[0] * 1.25e-3;
@@ -966,10 +1122,10 @@ static void leds_image() {
   if (leds_send()) con.printf("image: shown, its LEDs take %.2f A\n", lit * LED_MA_PER_COLOUR / 255 / 1000);
 }
 
-// The badge's mode (src/badge.h): the menu and its apps (src/apps.h), 60
+// The badge's mode (src/core/badge.h): the menu and its apps (src/core/apps.h), 60
 // frames a second, until 'o' or anything else switches the
 // rail off. In an app the three buttons are the app's, and the middle one
-// held for 5 s opens the menu; there the top and bottom buttons move and
+// held for 2.5 s opens the menu; there the top and bottom buttons move and
 // the middle one chooses. 'u' starts it with the app chosen last, 'm' with
 // the mascot, 'f' with the fluid; 'n<0|1>' switches Wi-Fi off or on as the
 // menu's WIFI line does; 'b<n>' sets the brightness step (1 to 8,
@@ -983,8 +1139,6 @@ static const uint8_t BUTTONS[3] = {0, 47, 48};  // SW1 (also BOOT), SW2, SW3, to
 // and its +x points to the left edge and its +y to the top edge (measured
 // 2026-12-19), so gravity on the matrix is just its x and y.
 static const float MATRIX_ACC_X = 1, MATRIX_ACC_Y = 1;
-static Preferences settings;
-static BadgeSettings ui_saved;
 
 // Memory for the apps: in internal RAM if asked and if that leaves enough
 // for the frame's DMA buffer (30 kB, taken at the first frame) and Wi-Fi,
@@ -993,7 +1147,7 @@ static BadgeSettings ui_saved;
 // back less. Wi-Fi switched on later, over an app in internal RAM, has that
 // much less to start with.
 void *badge_alloc(size_t bytes, bool fast) {
-  size_t reserve = wifi_wanted() ? 70000 : 40000;
+  size_t reserve = wifi_wanted() ? 85000 : 40000;
   void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + reserve ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
   return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 }
@@ -1020,6 +1174,29 @@ static void ui_start(int app) {
              ui.set.brightness, ui.set.sound ? "on" : "off", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
 }
 
+// Bluetooth on and off with the MEET setting; while on, the beacons heard go to the badge's mode.
+static void meet_poll() {
+  if (!ui.set.meet || ui.setup) {
+    if (beacons.running()) beacons.stop(), WiFi.setSleep(false);
+    return;
+  }
+  if (!beacons.running()) {
+    WiFi.setSleep(true);  // the ESP-IDF aborts if Bluetooth starts beside a Wi-Fi that never sleeps
+    const unsigned before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const bool restart = ui.live;
+    badge_stop(ui);  // Bluetooth needs most of the internal RAM: the app takes what is left, or PSRAM
+    const bool ok = beacons.begin(ui.set.name);
+    if (restart && !badge_start(ui)) ui.menu = true;
+    if (!ok) {
+      con.println("meet: Bluetooth did not start");
+      ui.set.meet = 0;
+      return;
+    }
+    con.printf("meet: on, %u of %u kB internal RAM left\n", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000), before / 1000);
+  }
+  beacons.poll(ui.meet, ui.set.name);
+}
+
 // One frame. The frame drawn last time goes out while the next one is drawn.
 static void ui_frame() {
   static uint32_t frames, draw_us, since, next, last;
@@ -1040,7 +1217,8 @@ static void ui_frame() {
   static bool streaming;
   bool fresh = stream_at && millis() - stream_at < 2000;
   if (fresh) in.picture = stream_picture;
-  if (fresh && !streaming && BADGE_APPS[ui.set.app].frame != APP_STREAM.frame) badge_choose(ui, badge_app_index("STREAM"));
+  const int stream_app = badge_app_index("STREAM");
+  if (fresh && !streaming && !ui.setup && stream_app >= 0 && ui.set.app != stream_app) badge_choose(ui, stream_app);
   streaming = fresh;
   for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
   for (int i = 0; i < 3; i++) in.buttons |= !digitalRead(BUTTONS[i]) << i;
@@ -1051,10 +1229,7 @@ static void ui_frame() {
   draw_us += micros() - t0;
   if (!leds_wait()) return rail_off("badge: no frame");
   rail_until = millis() + RAIL_HOLD_MS;
-  if (!ui.menu && memcmp(&ui.set, &ui_saved, sizeof ui_saved)) {  // chosen, not while still choosing
-    if (!settings.putBytes("set", &ui.set, sizeof ui.set)) con.println("badge: settings NOT saved");
-    ui_saved = ui.set;  // tried once per change, so a failing store is not written 60 times a second
-  }
+  if (!ui.menu) settings_keep();  // chosen, not while still choosing
   if (++frames % 15 == 0) {
     double volts, amps, tmp[2], limit;
     if (rail_watch(volts, amps, tmp, limit) && frames % 60 == 0) {
@@ -1134,8 +1309,20 @@ void setup() {
   imu_config(boot);
   for (uint8_t pin : BUTTONS) pinMode(pin, INPUT_PULLUP);
   settings.begin("badge");
-  if (settings.getBytes("set", &ui.set, sizeof ui.set) != sizeof ui.set) ui.set = BADGE_DEFAULTS;
+  ui.set = settings_load(settings);
   ui_saved = ui.set;
+  if (!net_load(settings, net_config)) {
+#ifdef WIFI_NETWORKS
+    for (const WifiNetwork &known : std::initializer_list<WifiNetwork>{WIFI_NETWORKS})
+      if (!net_add(net_config, known.ssid, known.pass)) boot.printf("wifi_secret.h: %s left out, its password is too short or long, or the list is full\n", known.ssid);
+#endif
+#ifdef OTA_PASS
+    net_set_password(net_config.ota, OTA_PASS);
+#endif
+#ifdef STREAM_PASS
+    net_set_password(net_config.stream, STREAM_PASS);
+#endif
+  }
   delay(2500);
   con.printf("\n=== PDB bring-up, PSRAM %u bytes, reset reason %d ===\n", (unsigned)ESP.getPsramSize(),
                 (int)esp_reset_reason());
@@ -1144,17 +1331,15 @@ void setup() {
   int32_t junk[1024];
   size_t got;
   for (int i = 0; i < 8; i++) i2s_channel_read(mic, junk, sizeof junk, &got, portMAX_DELAY);  // mic start-up
-#ifdef BADGE
   enableLoopWDT();  // a loop that hangs for 5 s resets the board, which switches the rail off: nothing else would watch it
-#endif
 }
 
 void loop() {
+  setup_poll();
   net_poll();
+  page_poll();
   int cmd = con.read();
-#ifdef BADGE
   if (cmd > 0) disableLoopWDT();  // some bench commands block for seconds (d, q, c)
-#endif
   if (cmd == 'd') {
     full_dump(0x52);
     full_dump(0x70);
@@ -1189,6 +1374,16 @@ void loop() {
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
   } else if (cmd == 'n') {
     ui.set.wifi = con.parseInt() != 0;
+  } else if (cmd == 'h') {
+    ui.set.meet = con.parseInt() != 0;
+    meet_begin(ui.meet);
+  } else if (cmd == 'S') {
+    if (ui.setup) badge_setup_close(ui);
+    else badge_setup_open(ui);
+  } else if (cmd == 'N') {
+    String name = con.readStringUntil('\n');
+    if (badge_clean_name(ui.set.name, name.c_str(), name.length())) con.printf("badge: name %s\n", ui.set.name);
+    else con.println("badge: name refused, nothing in it can be shown");
   } else if (cmd == 'g') {
     mascot_gamma = constrain(con.parseInt() / 10.0f, 1.0f, 3.0f);
     con.printf("badge: mascot gamma %.1f\n", mascot_gamma);
@@ -1198,9 +1393,7 @@ void loop() {
   } else if (cmd > 0 && strchr("1234q", cmd)) {
     bus_experiment(cmd);
   }
-#ifdef BADGE
   if (cmd > 0) enableLoopWDT();
-#endif
 #ifdef BADGE
   static uint32_t retry_at;
   if (!ui_on && ui_auto && (int32_t)(millis() - retry_at) >= 0) {
@@ -1208,6 +1401,7 @@ void loop() {
     badge_power();
   }
 #endif
+  meet_poll();
   if (ui_on) return ui_frame();
   con.printf("t=%6lums", millis());
   scan(con);
@@ -1218,10 +1412,8 @@ void loop() {
   rail_line();
   con.print(" | lanes");
   for (int level : lane_level) con.printf(" %d", level);
-#ifdef WIFI_NETWORKS
-  if (WiFi.status() == WL_CONNECTED)
+  if (net_up)
     con.printf(" | wifi %s %s %s %d dBm", WiFi.SSID().c_str(), WiFi.macAddress().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
-#endif
   con.printf(" | errs nack-addr %lu nack-data %lu other %lu timeout %lu short %lu"
                 ", imu frames %lu, known-register readback %lu/%lu bad\n",
                 err_count[2], err_count[3], err_count[4], err_count[5], err_count[6], imu_frames, known_bad,

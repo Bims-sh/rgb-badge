@@ -2,8 +2,8 @@
 // The jumper's rules on the host: bouncing, steering, landing, scoring, game over and the best score.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_jump.h"
+#include "core/badge_app.h"
+#include "apps/app_jump.h"
 
 static JumpApp a;
 static BadgeGrb grb;
