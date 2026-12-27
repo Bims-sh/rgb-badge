@@ -1,9 +1,12 @@
 """The coder for src/effects/video.h: frames of palette colours to the codes the badge
-plays, and the header that holds them. host/badapple_art.py and
+plays, and the file that holds them (sd/<name>.vid, for the microSD card). host/badapple_art.py and
 host/doomdemo_record.py use it; run alone, it checks itself:
 
     python3 video.py
 """
+import struct
+from pathlib import Path
+
 import numpy as np
 
 W, H = 64, 40
@@ -69,39 +72,13 @@ def decode(data, count):
     return frames
 
 
-def c_string(data, width=96):
-    """data as lines of C string literals, with the shortest octal escapes that stay unambiguous
-    (a line ends its escapes: C joins the literals after reading them)."""
-    lines, line = [], []
-    for i, b in enumerate(data):
-        nxt = data[i + 1] if i + 1 < len(data) else 0
-        if 32 <= b < 127 and chr(b) not in '"\\?':
-            line.append(chr(b))
-        elif 48 <= nxt <= 55:  # an octal digit follows: all three digits
-            line.append("\\%03o" % b)
-        else:
-            line.append("\\%o" % b)
-        if len(line) >= width:
-            lines.append('"' + "".join(line) + '"')
-            line = []
-    if line:
-        lines.append('"' + "".join(line) + '"')
-    return "\n".join(lines)
-
-
-def write_header(path, name, about, palette, frames, key, fps, by):
-    """src/<name>_art.h: the palette (LED levels), the frames coded, and NAME_VIDEO for src/effects/video.h."""
+def write_video(path, palette, frames, key, fps):
+    """The file src/effects/video.h plays: the palette (LED levels) and the frames coded. Returns the bytes of codes."""
     data, keys = code(frames, key)
-    up = name.upper()
-    rows = ", ".join("{%d, %d, %d}" % tuple(c) for c in palette)
-    key_lines = ",\n  ".join(", ".join(str(k) for k in keys[i:i + 16]) for i in range(0, len(keys), 16))
-    with open(path, "w") as f:
-        f.write(f"// {about} Written by {by}: do not edit.\n#pragma once\n#include \"video.h\"\n\n")
-        f.write(f"const uint8_t {up}_PALETTE[{len(palette)}][3] = {{{rows}}};\n")
-        f.write(f"const uint32_t {up}_KEYS[] = {{\n  {key_lines}}};\n")
-        f.write(f"// {len(frames)} frames, {len(data)} bytes.\nconst uint8_t {up}_DATA[] =\n{c_string(data)};\n")
-        f.write(f"const Video {up}_VIDEO = {{{up}_PALETTE, {up}_DATA, {up}_KEYS, {len(palette)}, {len(frames)}, {key}, {fps}}};\n")
-    return len(data), keys
+    colours = bytes(int(v) for colour in palette for v in colour)
+    head = struct.pack("<4sBBBBII", b"BVID", 1, len(palette), fps, key, len(frames), len(data))
+    Path(path).write_bytes(head + colours + bytes(-len(colours) % 4) + struct.pack(f"<{len(keys)}I", *keys) + data)
+    return len(data)
 
 
 if __name__ == "__main__":
@@ -116,6 +93,4 @@ if __name__ == "__main__":
     data, keys = code(frames, 7)
     assert decode(data, 40) == [bytes(f) for f in frames]
     assert decode(data[keys[3]:], 1)[0] == bytes(frames[21])
-    text = c_string(bytes(range(256)) + b"\x01\x31?\x7f")
-    assert b"".join(eval("b" + line) for line in text.split("\n")) == bytes(range(256)) + b"\x01\x31?\x7f"
     print("video.py ok:", len(data), "bytes for", frames.nbytes)

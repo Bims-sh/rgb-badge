@@ -114,6 +114,12 @@ async function load() {
   const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), WASI);
   const next = instance.exports;
   next._initialize();
+  for (const name of await (await fetch("/sd")).json()) {  // the card's files
+    const bytes = new Uint8Array(await (await fetch("/sd/" + name)).arrayBuffer());
+    new Uint8Array(next.memory.buffer, next.file_name(), 16).set(new TextEncoder().encode(name + "\0"));
+    const at = next.file_add(bytes.length);  // may move the memory
+    new Uint8Array(next.memory.buffer, at, bytes.length).set(bytes);
+  }
   next.begin(sim ? sim.app() : 0);  // a rebuild keeps the app that was running
   sim = next;
   return true;

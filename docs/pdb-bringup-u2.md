@@ -1074,10 +1074,15 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   does the same and then writes 1 MB to `probe.bin`, reads it back and
   deletes it. The FAT library of this build has no exFAT, which cards
   above 32 GB are sold with; `host/sdcard.py DEVICE` makes such a card
-  FAT32 on the PC (everything on it is lost), puts `test.bin` on it and
+  FAT32 on the PC (everything on it is lost), puts the files of `sd/` and `test.bin` on it and
   prints the CRC-32 to expect. It works through udisks, without root, and
   needs `mkfs.vfat` (dosfstools) installed; it refuses anything but
   unmounted, removable USB media (`sdcard.py check` runs that rule).
+
+  `F<name> <bytes> <CRC-32>` puts a file on the card in the badge, over USB
+  only; `host/sdput.py` speaks it (ADR 0016). It switches the rail off. After
+  it, and after Doom or a video, `c` works again only after a reset. Not yet
+  run on a board.
 
   `f` is not a test but a toy: a little fluid on the matrix
   (`src/effects/fluid.h`, a particle and pressure-grid model, checked by

@@ -1,5 +1,5 @@
 // g++ -std=c++17 -O2 -Wall -Wextra -Isrc -o /tmp/test_video test/test_video.cpp && /tmp/test_video
-// The videos from flash (src/effects/video.h): the decoder on a made-up video, then
+// The videos from the card (src/effects/video.h, sd/): the decoder on a made-up video, damaged files, then
 // Bad Apple and the Doom demo as the apps play them: every frame decodes to
 // the byte its keyframe says, seeking lands on the picture playing gets, the
 // clock runs at the video's rate, the buttons pause and skip (to keyframes),
@@ -8,8 +8,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <vector>
-#include "core/badge_app.h"
+#include "card.h"
 #include "apps/app_badapple.h"
+#include "apps/app_crysis.h"
 #include "apps/app_doomdemo.h"
 
 static BadgeGrb grb;
@@ -37,7 +38,7 @@ static void play(VideoApp &a, const Video &v, int calls, float dt, uint8_t press
 }
 
 // Returns the brightest level in the palette.
-static int check_video(const Video &v, size_t data_bytes) {
+static int check_video(const Video &v) {
   // The palette is in LED levels and small enough for the codes.
   assert(v.colours >= 2 && v.colours <= 128 && v.frames > v.key && v.fps > 0);
   int brightest = 0;
@@ -52,7 +53,7 @@ static int check_video(const Video &v, size_t data_bytes) {
     video_next(a, v);
     if (n % (7 * v.key) == 0) seen.emplace_back(a.pix, a.pix + VIDEO_N);
   }
-  assert(a.at == data_bytes && a.next == v.frames);
+  assert(a.at == v.bytes && a.next == v.frames);
   // Seeking anywhere lands on the keyframe at or before it, with the picture playing gave.
   for (int n = 0, k = 0; n < v.frames; n += 7 * v.key, k++) {
     memset(&b, 0, sizeof b);
@@ -118,7 +119,7 @@ int main() {
   data.push_back(2);
   for (int left = VIDEO_N - 65; left > 0; left -= 64) data.push_back(0x80 | ((left < 64 ? left : 64) - 1));
   const uint32_t keys[] = {0};
-  const Video tiny = {PALETTE, data.data(), keys, 3, 2, 2, 30};
+  const Video tiny = {PALETTE, data.data(), keys, (uint32_t)data.size(), 3, 2, 2, 30};
   static VideoApp a;
   video_next(a, tiny);
   assert(a.at == second && a.next == 1);
@@ -127,12 +128,50 @@ int main() {
   assert(a.at == data.size() && a.next == 2);
   for (int i = 0; i < VIDEO_N; i++) assert(a.pix[i] == (i == 64 ? 2 : 1));
 
+  // A file cut short, longer than it says, or with a wrong head is refused; wrong codes stay inside.
+  Video v;
+  size_t n;
+  const uint8_t *file = badge_file("crysis.vid", n);
+  assert(file && video_open(v, file, n) && !video_open(v, file, n - 1) && !video_open(v, file, 15) && !video_open(v, file, 0));
+  std::vector<uint32_t> copy(n / 4 + 2);
+  uint8_t *bad = (uint8_t *)copy.data();
+  for (int i = 0; i < 3000; i++) {
+    memcpy(bad, file, n);
+    for (int k = 0; k < 6; k++) bad[rand() % (i % 2 ? 24 : 700)] = (uint8_t)rand();
+    for (int k = 0; k < 200; k++) bad[rand() % n] = (uint8_t)rand();
+    if (!video_open(v, bad, n)) continue;
+    memset(&a, 0, sizeof a);
+    play(a, v, 30, 0.05f), play(a, v, 5, 0.05f, BADGE_BOTTOM), play(a, v, 5, 0.05f, BADGE_TOP);
+    video_seek(a, v, v.frames - 1), play(a, v, 30, 0.05f);
+  }
+  // The app: says it is loading, then plays; without the file it says so, and the middle button looks again.
+  memset(&a, 0, sizeof a);
+  BadgeFrame f = frame_of(1 / 60.0f);
+  crysis_app_frame(&a, f, grb);
+  assert(a.step == 1 && max_level() > 0);
+  crysis_app_frame(&a, f, grb), crysis_app_frame(&a, f, grb);
+  assert(a.step == 2 && video_now(a) == 0);
+  memset(&a, 0, sizeof a);
+  for (int i = 0; i < 5; i++) video_file_frame(a, "none.vid", f, grb);
+  assert(a.step == 3 && max_level() > 0);
+  BadgeFrame again = frame_of(1 / 60.0f, BADGE_MIDDLE);
+  video_file_frame(a, "crysis.vid", again, grb), video_file_frame(a, "crysis.vid", f, grb);
+  assert(a.step == 2);
+
   // Bad Apple's white is well below the cap (a white frame lights every LED), Doom's brightest pixels reach it.
-  int white = check_video(BADAPPLE_VIDEO, sizeof BADAPPLE_DATA - 1);
+  auto check = [](const char *name) {
+    Video v;
+    size_t n;
+    const uint8_t *file = badge_file(name, n);
+    assert(file && video_open(v, file, n));
+    int white = check_video(v);
+    check_app(v);
+    printf("%s: %d frames in %u bytes\n", name, v.frames, (unsigned)n);
+    return white;
+  };
+  int white = check("badapple.vid");
   assert(white >= 8 && white <= 10);
-  check_app(BADAPPLE_VIDEO);
-  assert(check_video(DOOMDEMO_VIDEO, sizeof DOOMDEMO_DATA - 1) == LED_MAX_LEVEL);
-  check_app(DOOMDEMO_VIDEO);
-  printf("video.h ok: Bad Apple %d frames in %u bytes, Doom demo %d frames in %u bytes\n", BADAPPLE_VIDEO.frames,
-         (unsigned)sizeof BADAPPLE_DATA, DOOMDEMO_VIDEO.frames, (unsigned)sizeof DOOMDEMO_DATA);
+  assert(check("doomdemo.vid") == LED_MAX_LEVEL);
+  check("crysis.vid");
+  puts("video.h ok");
 }

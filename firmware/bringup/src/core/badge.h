@@ -102,6 +102,7 @@ inline int badge_app_index(const char *name) {
 
 inline void badge_stop(Badge &b) {
   badge_free(b.state);
+  badge_file_drop();
   b.state = nullptr, b.live = false;
 }
 

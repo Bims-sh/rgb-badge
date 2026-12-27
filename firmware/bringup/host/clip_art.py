@@ -1,4 +1,4 @@
-"""Any video clip for the badge, in colour and sideways, as src/<name>_art.h:
+"""Any video clip for the badge, in colour and sideways, as sd/<name>.vid:
 
     python3 clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]   # e.g. clip.mp4 crysis 30 45 24
     python3 clip_art.py check                                  # the conversion, on a test pattern
@@ -11,7 +11,7 @@ level, white at PEAK. That gives the contrast back and draws less current
 than mapping the values straight (Crysis: 0.4 A on average against 0.65).
 Then a palette of 128 and the codes of src/effects/video.h, as Doom's demo does
 (host/doomdemo_record.py): a pixel keeps its colour while the new one is
-next to it. 48 s at 24 frames a second take about 0.7 MB of flash.
+next to it. 48 s at 24 frames a second take about 0.7 MB.
 """
 import subprocess
 import sys
@@ -36,26 +36,24 @@ def frames_of(path, start, seconds, fps):
 
 
 def convert(path, name, start=0.0, seconds=45.0, fps=24, out=None):
-    """Writes the header; returns (frames, bytes of codes)."""
+    """Writes the file; returns (frames, bytes of codes)."""
     rgb = frames_of(path, start, seconds, fps)
     palette, frames = palette_of(np.rint(PEAK * (rgb / 255) ** 2.2).astype(int))
     shown = frames.copy()
     for n in range(1, len(frames)):
         shown[n] = np.where(close(palette[shown[n - 1]], palette[frames[n]]), shown[n - 1], frames[n])
-    size, _ = video.write_header(out or ROOT / "src" / "art" / f"{name}_art.h", name,
-                                 f"{Path(path).name} from {start} s, {len(shown)} frames at {fps} a second, for src/apps/app_{name}.h.",
-                                 palette.tolist(), shown, 2 * fps, fps, "host/clip_art.py")
+    size = video.write_video(out or ROOT / "sd" / f"{name}.vid", palette.tolist(), shown, 2 * fps, fps)
     return len(shown), size
 
 
 if sys.argv[1:] == ["check"]:
     with tempfile.TemporaryDirectory() as tmp:
-        clip, header = Path(tmp) / "clip.mp4", Path(tmp) / "test_art.h"
+        clip, out = Path(tmp) / "clip.mp4", Path(tmp) / "test.vid"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=3",
                         "-pix_fmt", "yuv420p", str(clip)], check=True)
-        count, size = convert(clip, "test", 0, 2, 12, header)
-        text = header.read_text()
-        assert count == 24 and "TEST_VIDEO" in text and f"{count} frames, {size} bytes" in text
+        count, size = convert(clip, "test", 0, 2, 12, out)
+        made = out.read_bytes()
+        assert count == 24 and made[:5] == b"BVID\1" and made[8:16] == count.to_bytes(4, "little") + size.to_bytes(4, "little")
     print("clip_art.py ok")
 elif __name__ == "__main__":
     path, name = sys.argv[1], sys.argv[2]

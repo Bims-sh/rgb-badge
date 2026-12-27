@@ -6,6 +6,7 @@
 #include "apps/app_kaomoji.h"
 #include "apps/app_saver.h"
 #include "core/badge.h"
+#include "card.h"
 
 void *badge_alloc(size_t bytes, bool) { return malloc(bytes); }
 void badge_free(void *p) { free(p); }

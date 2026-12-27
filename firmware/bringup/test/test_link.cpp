@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "core/badge.h"
+#include "card.h"
 
 void *badge_alloc(size_t n, bool) { return malloc(n); }
 void badge_free(void *p) { free(p); }

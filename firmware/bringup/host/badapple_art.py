@@ -1,4 +1,4 @@
-"""Bad Apple!! for the badge, from test_animations/bad_apple.mp4 to src/art/badapple_art.h:
+"""Bad Apple!! for the badge, from test_animations/bad_apple.mp4 to sd/badapple.vid:
 
     python3 badapple_art.py
 
@@ -43,7 +43,5 @@ def steps(frames):
 if __name__ == "__main__":
     frames = steps(greys()).reshape(-1, video.N)
     palette = [[round(WHITE * s / (GREYS - 1))] * 3 for s in range(GREYS)]
-    size, _ = video.write_header(ROOT / "src" / "art" / "badapple_art.h", "badapple",
-                                 f"Bad Apple!!, {GREYS} greys, {FPS} frames a second, for src/apps/app_badapple.h.",
-                                 palette, frames, KEY, FPS, "host/badapple_art.py")
+    size = video.write_video(ROOT / "sd" / "badapple.vid", palette, frames, KEY, FPS)
     print(len(frames), "frames,", size, "bytes")

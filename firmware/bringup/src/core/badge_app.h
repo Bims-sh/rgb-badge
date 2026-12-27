@@ -66,6 +66,11 @@ struct BadgeFrame {
   Link *link = nullptr;  // the other badge, for an app with BadgeApp::link; null without a radio
 };
 
+// A file from the microSD card, whole and in memory, or null; from the platform. One at a time: the
+// next one replaces it, and the core drops it when the app stops. Its address is a multiple of 4.
+const uint8_t *badge_file(const char *name, size_t &bytes);
+void badge_file_drop();
+
 enum : uint8_t { BADGE_SHOW, BADGE_PLAY };  // the menu's two groups
 
 struct BadgeApp {

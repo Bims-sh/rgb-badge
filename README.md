@@ -120,9 +120,9 @@ The apps, one header each (`src/apps/app_<name>.h`, listed in `src/core/apps.h`;
 | MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
 | KAOMOJI | The owner's name at the top, and under it big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
 | FLUID | Water that stays level with the world | pour in / – / let out |
-| BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from flash (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
-| DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
-| CRYSIS | The first 48 s of a Crysis recording, in colour, sideways. `host/clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]` turns any video into such a header (the recording itself is not in the repo) | back 10 s / pause / forward 10 s |
+| BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from the [microSD card](#files-on-the-card) (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
+| DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways, from the card (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
+| CRYSIS | The first 48 s of a Crysis recording, in colour, sideways, from the card. `host/clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]` turns any video into such a file (the recording itself is not in the repo) | back 10 s / pause / forward 10 s |
 | STREAM | Pictures streamed from a PC over Wi-Fi (`host/stream.py`, see [Streaming](#streaming)); the badge switches to it when a stream starts | – |
 | RADAR | The other badge: how near it is, its signal, whether it comes or goes, and what it says about itself; greets it when it comes into range ([Two badges](#two-badges)) | – / picture or numbers / – |
 | SYNC | A light show that badges near each other do in step, side by side as one wide picture; a change on one spreads to the other | next pattern / colours / swap left and right |
@@ -161,6 +161,18 @@ RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR se
 - The distance comes from the radio's time of flight and is good to a metre or two at best. The radio cannot tell the direction. Knock the badges together once in RADAR to set the distance to 0; each badge keeps that.
 - How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/core/link.h`. These are first guesses, not yet tried on the badges.
 - `x1` on the USB console runs the radio without an app and prints a line a second, for trying distances without a power bank; `x0` ends it.
+
+#### Files on the card
+
+The videos and Doom's data are files on the microSD card (FAT32), not in the firmware ([ADR 0016](docs/adr/0016-videos-on-the-card.md)). Without its file an app shows NOT ON THE CARD (Doom: NO WAD). An OTA update does not bring them, so put them on once for each badge, over USB:
+
+```bash
+cd firmware/bringup
+python3 host/sdput.py /dev/ttyACM0                # all of sd/: Bad Apple, the Doom demo, Crysis
+make -C ../../test_animations/matrix_test/doom doom1.wad   # Doom's shareware data
+python3 host/sdput.py /dev/ttyACM0 ../../test_animations/matrix_test/doom/doom1.wad
+python3 host/sdcard.py /dev/sdX                   # or, with the card in the PC: format it (EVERYTHING ON IT IS LOST) and copy sd/ to it
+```
 
 #### Streaming
 

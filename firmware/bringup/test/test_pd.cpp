@@ -13,6 +13,7 @@
 #include "hardware/spectrum.h"
 #include "hardware/wifi_pick.h"
 #include <string>
+#include "card.h"
 
 // The badge's mode asks its platform for memory; this one counts the blocks
 // and can run out.

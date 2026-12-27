@@ -50,6 +50,17 @@ try {
   });
   const MASCOT = names.indexOf("MASCOT"), FLUID = names.indexOf("FLUID");
   assert.ok(MASCOT >= 0 && FLUID >= 0, names.join(" "));
+  for (const name of await (await fetch(base + "/sd")).json()) {  // the card's files
+    const bytes = new Uint8Array(await (await fetch(base + "/sd/" + name)).arrayBuffer());
+    new Uint8Array(sim.memory.buffer, sim.file_name(), 16).set(new TextEncoder().encode(name + "\0"));
+    const at = sim.file_add(bytes.length);  // may move the memory
+    new Uint8Array(sim.memory.buffer, at, bytes.length).set(bytes);
+  }
+  // A video from the card: Bad Apple is white somewhere in its first minute.
+  assert.equal(sim.begin(names.indexOf("BADAPPLE")), 1);
+  let shown = 0;
+  for (let s = 0; s < 60 && shown < 500; s++) shown = lit(leds(0, 60), 0, 64);
+  assert.ok(shown >= 500, "Bad Apple plays");
   assert.equal(sim.begin(MASCOT), 1);
   let px = leds(0, 60);
   assert.ok(lit(px, 0, 64) > 300, "the mascot shows");

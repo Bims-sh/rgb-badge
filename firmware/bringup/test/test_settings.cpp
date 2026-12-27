@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include "core/settings_store.h"
+#include "card.h"
 
 void *badge_alloc(size_t bytes, bool) { return malloc(bytes); }
 void badge_free(void *p) { free(p); }

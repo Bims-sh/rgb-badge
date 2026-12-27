@@ -13,6 +13,16 @@
 void *badge_alloc(size_t bytes, bool) { return malloc(bytes); }
 void badge_free(void *p) { free(p); }
 
+// The card's files (sd/), which the page puts here before it begins: the name into file_name(), the bytes to file_add().
+static struct { char name[16]; uint8_t *bytes; size_t n; } files[8];
+static char file_named[16];
+const uint8_t *badge_file(const char *name, size_t &bytes) {
+  for (auto &f : files)
+    if (f.bytes && !strcmp(f.name, name)) return bytes = f.n, f.bytes;
+  return nullptr;
+}
+void badge_file_drop() {}
+
 static Badge badge;
 static uint8_t grb[LANES][LANE_LEDS * 3];
 static uint8_t rgb[LED_W * LED_H * 3];  // what JS reads: red, green, blue per LED, row by row from the top left
@@ -26,6 +36,17 @@ EXPORT(begin) int begin(int app) {
   badge.set = BADGE_DEFAULTS;
   badge.set.app = (uint8_t)app;
   return badge_begin(badge, (uint32_t)app * 2654435761u + 12345);
+}
+
+EXPORT(file_name) char *file_name() { return file_named; }
+EXPORT(file_add) uint8_t *file_add(int n) {  // null if there is no room
+  for (auto &f : files) {
+    if (f.bytes) continue;
+    memcpy(f.name, file_named, sizeof f.name);
+    f.name[sizeof f.name - 1] = 0;
+    return f.n = (size_t)n, f.bytes = (uint8_t *)malloc(n);
+  }
+  return nullptr;
 }
 
 EXPORT(sound_buffer) float *sound_buffer() { return sound; }

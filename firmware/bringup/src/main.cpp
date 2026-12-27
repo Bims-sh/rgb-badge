@@ -883,7 +883,7 @@ static sdmmc_slot_config_t sd_slot() {
 
 static sdmmc_card_t *sd_card;  // mounted at /sd for good by badge_sd_mount()
 
-// The card's FAT at /sd, for Doom's WAD (doom/doomgeneric_badge.c): mounted at
+// The card's FAT at /sd, for Doom's WAD (doom/doomgeneric_badge.c) and the videos: mounted at
 // the first call and kept, at 40 MHz (4.7 MB/s, docs/pdb-bringup-u2.md). 0 if there is none.
 extern "C" int badge_sd_mount() {
   if (sd_card) return 1;
@@ -892,13 +892,91 @@ extern "C" int badge_sd_mount() {
   sdmmc_slot_config_t slot = sd_slot();
   esp_vfs_fat_sdmmc_mount_config_t mount = VFS_FAT_MOUNT_DEFAULT_CONFIG();  // does not format
   esp_err_t e = esp_vfs_fat_sdmmc_mount("/sd", &host, &slot, &mount, &sd_card);
-  if (e != ESP_OK) con.printf("sd: no FAT file system for Doom: %s\n", esp_err_to_name(e)), sd_card = NULL;
+  if (e != ESP_OK) con.printf("sd: no FAT file system: %s\n", esp_err_to_name(e)), sd_card = NULL;
   return sd_card != NULL;
+}
+
+// A file from the card for the running app (src/core/badge_app.h), in PSRAM: read once, so that a slow
+// card cannot hold up a frame later on.
+static uint8_t *file_bytes;
+void badge_file_drop() {
+  heap_caps_free(file_bytes);
+  file_bytes = NULL;
+}
+const uint8_t *badge_file(const char *name, size_t &bytes) {
+  static const size_t MOST = 4 << 20;
+  char path[32];
+  badge_file_drop();
+  if (!badge_sd_mount() || snprintf(path, sizeof path, "/sd/%s", name) >= (int)sizeof path) return NULL;
+  const uint32_t t0 = millis();
+  int fd = open(path, O_RDONLY);
+  const off_t size = fd < 0 ? -1 : lseek(fd, 0, SEEK_END);
+  uint8_t *via = (uint8_t *)heap_caps_malloc(16384, MALLOC_CAP_DMA);  // straight into PSRAM the driver would go sector by sector
+  if (size > 0 && size <= (off_t)MOST && via && lseek(fd, 0, SEEK_SET) == 0) file_bytes = (uint8_t *)heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+  bytes = 0;
+  for (ssize_t n; file_bytes && bytes < (size_t)size && (n = read(fd, via, 16384)) > 0; bytes += n) memcpy(file_bytes + bytes, via, min((size_t)n, (size_t)size - bytes));
+  heap_caps_free(via);
+  if (fd >= 0) close(fd);
+  if (file_bytes && bytes != (size_t)size) badge_file_drop();
+  if (file_bytes) con.printf("sd: %s, %u kB in %lu ms\n", name, (unsigned)(bytes / 1000), (unsigned long)(millis() - t0));
+  else con.printf("sd: %s missing, unreadable or too big\n", name);
+  return file_bytes;
+}
+
+// 'F<name> <bytes> <CRC-32>' and a line end: puts a file on the card, over USB (host/sdput.py), as the badge has to
+// come apart to change the card. The board says "put: go", then takes chunks of PUT_CHUNK bytes and answers each
+// with "put: ok". The file gets its name only once it has been read back right. The rail is off meanwhile:
+// nothing would watch it.
+static const size_t PUT_CHUNK = 4096;
+static bool put_name_ok(const char *s) {  // 8.3, so not a path either
+  const size_t dot = strcspn(s, "."), n = strlen(s);
+  return dot >= 1 && dot <= 8 && n >= dot + 2 && n <= dot + 4 && strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789_-") == dot &&
+         strspn(s + dot + 1, "abcdefghijklmnopqrstuvwxyz0123456789") == n - dot - 1;
+}
+static const char *put_file(const char *name, uint32_t bytes, uint32_t crc) {  // NULL, or what went wrong
+  static const char PART[] = "/sd/put.tmp";
+  char path[32];
+  snprintf(path, sizeof path, "/sd/%s", name);
+  int fd = open(PART, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (fd < 0) return "the card cannot be written";
+  Serial.println("put: go");
+  const char *wrong = NULL;
+  for (uint32_t at = 0; at < bytes && !wrong;) {
+    const size_t n = min((size_t)(bytes - at), PUT_CHUNK);
+    if (Serial.readBytes(sd_buf, n) != n) wrong = "nothing more came";
+    else if (write(fd, sd_buf, n) != (ssize_t)n) wrong = "the card is full or failed";
+    else at += n, Serial.println("put: ok");
+  }
+  if (close(fd) && !wrong) wrong = "the card failed";
+  uint32_t got, us;
+  size_t size;
+  if (!wrong && (!sd_file_crc(PART, &got, &size, &us) || size != bytes || got != crc)) wrong = "it reads back wrong";
+  if (!wrong && (unlink(path), rename(PART, path))) wrong = "the old file is in use: restart the badge";
+  if (wrong) unlink(PART);
+  return wrong;
+}
+static void put_command(const String &line) {
+  char name[16];
+  unsigned long bytes, crc;
+  if (sscanf(line.c_str(), "%15s %lu %lx", name, &bytes, &crc) != 3 || !put_name_ok(name)) return (void)con.println("put: FAILED, not a name of 8.3 small letters, a size and a CRC-32");
+  rail_off("a file for the card");
+  if (!badge_sd_mount()) return (void)con.println("put: FAILED, no card");
+  sd_buf = (uint8_t *)heap_caps_malloc(SD_CHUNK, MALLOC_CAP_DMA);
+  const char *wrong = "no memory";
+  if (sd_buf && Serial.setRxBufferSize(2 * PUT_CHUNK)) {
+    Serial.setTimeout(5000);
+    wrong = put_file(name, bytes, crc);
+    Serial.setTimeout(1000);
+  }
+  Serial.setRxBufferSize(256);  // the usual one: internal RAM is short
+  free(sd_buf);
+  if (wrong) con.printf("put: FAILED, %s\n", wrong);
+  else con.printf("put: done, %s\n", name);
 }
 
 static void sd_check(long mhz, bool write_too) {
   if (sd_card) {  // its checks would take the bus from under the mounted card
-    con.println("sd: in use by Doom until the next reset");
+    con.println("sd: in use until the next reset");
     return;
   }
   sdmmc_host_t host = SDMMC_HOST_DEFAULT();
@@ -1509,6 +1587,8 @@ void loop() {
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
   } else if (cmd == 'n') {
     ui.set.wifi = con.parseInt() != 0;
+  } else if (cmd == 'F') {
+    put_command(con.readStringUntil('\n'));
   } else if (cmd == 'x') {
     link_bench = con.parseInt() != 0;
   } else if (cmd == 'h') {

@@ -74,6 +74,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/sim.wasm":
             wasm, log = build()
             self.reply(200, wasm, "application/wasm") if wasm else self.reply(500, log)
+        elif path == "/sd":
+            self.reply(200, json.dumps(sorted(p.name for p in (ROOT / "sd").iterdir())), "application/json")
+        elif path.startswith("/sd/") and path[4:] in {p.name for p in (ROOT / "sd").iterdir()}:
+            self.reply(200, (ROOT / "sd" / path[4:]).read_bytes(), "application/octet-stream")
         elif path == "/files":
             self.reply(200, json.dumps(editable()), "application/json")
         elif path == "/file" and (f := self.file(query)):

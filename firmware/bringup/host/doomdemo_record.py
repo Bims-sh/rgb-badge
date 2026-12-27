@@ -1,4 +1,4 @@
-"""Doom's attract-mode demo, recorded for the badge into src/art/doomdemo_art.h:
+"""Doom's attract-mode demo, recorded for the badge into sd/doomdemo.vid:
 
     python3 doomdemo_record.py
 
@@ -153,7 +153,5 @@ if __name__ == "__main__":
     shown = frames.copy()
     for n in range(1, len(frames)):
         shown[n] = np.where(close(palette[shown[n - 1]], palette[frames[n]]), shown[n - 1], frames[n])
-    size, _ = video.write_header(ROOT / "src" / "art" / "doomdemo_art.h", "doomdemo",
-                                 f"Doom's title and DEMO1, {SECONDS} s at {FPS} frames a second, for src/apps/app_doomdemo.h.",
-                                 palette.tolist(), shown, KEY, FPS, "host/doomdemo_record.py")
+    size = video.write_video(ROOT / "sd" / "doomdemo.vid", palette.tolist(), shown, KEY, FPS)
     print(len(shown), "frames from frame", start, "of the attract loop,", size, "bytes")
