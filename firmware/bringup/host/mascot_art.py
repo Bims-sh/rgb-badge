@@ -1,4 +1,4 @@
-"""The mascot's artwork, from the character sheet to src/mascot_art.h:
+"""The mascot's artwork, from the character sheet to src/art/mascot_art.h:
 
     python3 mascot_art.py SHEET.png [PREVIEW.png]
 
@@ -7,7 +7,7 @@ Spookzy Sketches; not in this repository). The head is traced from its "!!"
 portrait at three texels per LED: every pixel of the sheet is put into one
 of a few flat colours, and a texel takes the colour most of its patch has.
 Eyes, brows and mouth are then painted over, because the firmware draws
-moving ones (src/mascot.h). The body is drawn by hand below, one texel per
+moving ones (src/effects/mascot.h). The body is drawn by hand below, one texel per
 LED. PREVIEW, if given, shows the head large with a texel grid, for placing
 the face in mascot.h.
 """
@@ -143,7 +143,7 @@ def main(sheet_path, preview_path=None):
            f"// Red, green, blue of 255, as drawn; mascot.h dims them for the LEDs.\nconst uint8_t MASCOT_PALETTE[MC_COUNT][3] = {{{palette}}};\n\n"
            "// The head without eyes, brows and mouth, three texels per LED.\n" + table("HEAD", rows) +
            "\n// Neck, collar and shirt, one texel per LED.\n" + table("TORSO", TORSO))
-    path = __file__.rsplit("/", 2)[0] + "/src/mascot_art.h"
+    path = __file__.rsplit("/", 2)[0] + "/src/art/mascot_art.h"
     open(path, "w").write(out)
     print(f"{path}: head {len(rows[0])} by {len(rows)} texels, torso {len(TORSO[0])} by {len(TORSO)}")
 

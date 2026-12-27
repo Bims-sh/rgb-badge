@@ -3,8 +3,8 @@
 // scoring, game over and the best score; and a careful player who looks half a second ahead gets across.
 #include <assert.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_cross.h"
+#include "core/badge_app.h"
+#include "apps/app_cross.h"
 
 static CrossApp a;
 static BadgeGrb grb;

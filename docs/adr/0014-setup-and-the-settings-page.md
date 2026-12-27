@@ -1,0 +1,52 @@
+# ADR 0014: SETUP and the settings page
+
+- Status: Proposed
+- Date: 2026-12-27
+- Changes: ADR 0011 (networks can be added without rebuilding)
+
+## Context
+
+Name, colours, scenes, networks and passwords could only be changed in the source. The owner should
+be able to change them from a phone, whatever its browser.
+
+## Options considered
+
+1. **A page that talks to the badge over Bluetooth.** Only Chromium browsers can, and the page
+   would have to be hosted somewhere. Rejected.
+2. **A page served by the badge over Wi-Fi.** Works in every browser. Chosen.
+
+## Decision
+
+- **The page is there whenever the badge is on a network:** while the menu's WIFI line is on, or during SETUP.
+  The running app goes on, and changes show at once.
+- **No login.** Whoever is on the same network can open the page and change name, look, scenes, apps and
+  switches. The user wanted it without a code.
+- **SETUP in the menu** has to be open to change networks and passwords, so that needs the badge at hand. It stops
+  the app and shows how to reach the page. Any button closes it, as do 10 minutes without a save.
+- **Other web sites cannot reach the settings:** requests need a header of the page's own, and an address or a
+  `.local` name as the host.
+- **Which network:** one the badge knows, such as the owner's hotspot. If none comes up within 20 s, the
+  badge opens its own, `BADGE-` and four digits of its hardware address.
+- **The matrix shows** a QR code (the page's address, or the login to the badge's own network), and the same as text.
+- **The badge's own network** has eight random digits as its password, new each time. They are in the QR code too.
+- **The page** is in `web/`. `web_assets.py` packs it into the firmware.
+- **`src/core/config.h`** turns settings into JSON and takes changes. A save is taken whole or not at all.
+  The page sends only what was changed there, so it does not undo what changed on the badge.
+- **The web server has its own task,** because it can wait seconds for a slow phone. It works on copies,
+  and `loop()` puts the changes into the settings.
+- **Passwords only go in.** The page can see whether they are set, not what they are.
+- `wifi_secret.h` still works. It fills the settings until the page has saved networks.
+- **MEET pauses during SETUP.** Bluetooth starts after the running app has given its memory back.
+
+## Consequences
+
+- `badge-` and its four digits with `.local` stays the same when the badge's address changes, where the phone or PC can look it up.
+- The page uses plain HTTP. On a shared network, someone who can read its traffic sees the passwords saved, and anyone on it
+  could set an update password while SETUP is open. Use the badge's own network or your own hotspot.
+- Networks and passwords are stored unencrypted. Whoever has the badge and a USB cable can read them.
+- Bluetooth takes about 72 kB of internal RAM. Measured with the rail off: 90 kB were left with MEET on.
+- With WIFI on as well, `badge` had 22 kB left, less than the 30 kB the LEDs' DMA buffer needs, so the matrix could
+  not have started. The buffer is taken at boot now, and 40 kB that need not be fast (the stream's and the
+  microphone's buffers, a statistics table of Doom's) are in PSRAM or gone. Measured on cc:8c with MEET and
+  WIFI on and the rail off: 31 kB left after the LEDs' buffer. Not yet tried with the LEDs on.
+- Tried on the badge on 2026-12-27: opening the page from a PC, and scanning the QR code off the LEDs with a phone.

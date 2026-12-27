@@ -1,4 +1,4 @@
-// The badge's mode (src/badge.h) in the browser: built to WebAssembly by
+// The badge's mode (src/core/badge.h) in the browser: built to WebAssembly by
 // sim/serve.py, driven by sim/index.html, which hands over the buttons, the
 // tilt and the microphone each frame and draws the LEDs that come back.
 //
@@ -8,10 +8,20 @@
 // A reactor module: JS calls _initialize() once (static constructors), then
 // begin(). WASI imports the C library may pull in (snprintf) get stubs from the page.
 #include <stdlib.h>
-#include "badge.h"
+#include "core/badge.h"
 
 void *badge_alloc(size_t bytes, bool) { return malloc(bytes); }
 void badge_free(void *p) { free(p); }
+
+// The card's files (sd/), which the page puts here before it begins: the name into file_name(), the bytes to file_add().
+static struct { char name[16]; uint8_t *bytes; size_t n; } files[8];
+static char file_named[16];
+const uint8_t *badge_file(const char *name, size_t &bytes) {
+  for (auto &f : files)
+    if (f.bytes && !strcmp(f.name, name)) return bytes = f.n, f.bytes;
+  return nullptr;
+}
+void badge_file_drop() {}
 
 static Badge badge;
 static uint8_t grb[LANES][LANE_LEDS * 3];
@@ -26,6 +36,17 @@ EXPORT(begin) int begin(int app) {
   badge.set = BADGE_DEFAULTS;
   badge.set.app = (uint8_t)app;
   return badge_begin(badge, (uint32_t)app * 2654435761u + 12345);
+}
+
+EXPORT(file_name) char *file_name() { return file_named; }
+EXPORT(file_add) uint8_t *file_add(int n) {  // null if there is no room
+  for (auto &f : files) {
+    if (f.bytes) continue;
+    memcpy(f.name, file_named, sizeof f.name);
+    f.name[sizeof f.name - 1] = 0;
+    return f.n = (size_t)n, f.bytes = (uint8_t *)malloc(n);
+  }
+  return nullptr;
 }
 
 EXPORT(sound_buffer) float *sound_buffer() { return sound; }
@@ -53,5 +74,5 @@ EXPORT(sound_on) int sound_on() { return badge.set.sound; }
 EXPORT(menu_hold) float menu_hold() { return badge.hold; }
 EXPORT(app_count) int app_count() { return BADGE_APP_COUNT; }
 EXPORT(menu_line) int menu_line() { return badge.sel; }
-EXPORT(app_line) int app_line(int i) { return badge_line_of((int8_t)i); }
+EXPORT(app_line) int app_line(int i) { return badge_line_of(badge, (int8_t)i); }
 EXPORT(app_name) const char *app_name(int i) { return i >= 0 && i < BADGE_APP_COUNT ? BADGE_APPS[i].name : ""; }

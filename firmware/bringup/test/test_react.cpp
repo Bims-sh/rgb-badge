@@ -1,11 +1,11 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_react test/test_react.cpp && /tmp/test_react
-// Host check of src/app_react.h: rounds, false starts, ties, the match to three, the
+// Host check of src/apps/app_react.h: rounds, false starts, ties, the match to three, the
 // one-player best time, and never above LED_MAX_LEVEL.
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
-#include "badge_app.h"
-#include "app_react.h"
+#include "core/badge_app.h"
+#include "apps/app_react.h"
 
 static ReactApp a;
 static BadgeGrb grb;

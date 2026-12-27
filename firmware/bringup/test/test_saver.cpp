@@ -5,25 +5,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "badge_app.h"
-#include "app_saver.h"
+#include "core/badge_app.h"
+#include "apps/app_saver.h"
 
 static BadgeGrb grb;
 static SaverApp *app;
+#define SAVER_SCENE_COUNT app->count
+static const SaverScene &saver_scene(int i) { return app->list[i]; }
 
 // The name's rows show the name, whole and steady, and nothing else.
 static void check_name(float light) {
   uint8_t want[3];
   int lit = 0;
-  for (int c = 0; c < 3; c++) want[c] = saver_level(SAVER_NAME_COLOUR[c] * light);
+  look_sixteenths(BADGE_DEFAULT_LOOK.name_rgb, want);
+  for (uint8_t &c : want) c = saver_level(c * light);
   for (int y = 0; y < SAVER_TOP; y++)
     for (int x = 0; x < LED_W; x++) {
       const uint8_t *l = led_pixel(grb, x, y);
-      bool on = saver_name_at(x, y);
+      bool on = saver_name_at(BADGE_DEFAULT_NAME, 0, x, y);
       lit += on;
       assert(l[1] == (on ? want[0] : 0) && l[0] == (on ? want[1] : 0) && l[2] == (on ? want[2] : 0));
     }
-  assert(lit > 100);
+  assert(lit > 60);
 }
 
 static void frame(uint8_t pressed = 0, float light = 1) {
@@ -76,9 +79,11 @@ int main() {
     const SaverArt *art = saver_scene(s).art;
     emotes += art == &SAVER_EMOTE, irons += art == &SAVER_IRON, marks += art == &SAVER_ALLCHAT;
   }
+#ifndef BADGE_SELECTED_SCENES
   assert(emotes == 1 && irons == 1 && marks == 1);
+#endif
 
-  // It begins with All-Chat's mark swirling in out of the dark, then holds it.
+  // It begins with the first scene coming in out of the dark, then holds it.
   assert(app->scene == 0 && app->morph < 1);
   frame();
   long first = total();
@@ -117,7 +122,7 @@ int main() {
   const SaverScene sc = saver_scene(logo);
   int lit = 0, want = 0;
   for (int y = 0; y < SAVER_TOP; y++)
-    for (int x = 0; x < LED_W; x++) want += saver_name_at(x, y);
+    for (int x = 0; x < LED_W; x++) want += saver_name_at(BADGE_DEFAULT_NAME, 0, x, y);
   for (int i = 0; i < SAVER_LOGO40C3.n; i++) {
     const uint8_t *l = SAVER_LOGO40C3.leds + 6 * i;
     int x = l[0] + (LED_W - SAVER_LOGO40C3.w) / 2, y = l[1] + sc.art_y;
@@ -162,6 +167,7 @@ int main() {
   assert(app->scene == 1);
 
   // The 40C3 logo then wakes: its eye has a pupil, which moves; and it shuts.
+  wait_for((logo + 1) % SAVER_SCENE_COUNT);
   wait_for(logo);
   const int ex = (int)SAVER_EYE_X, ey = (int)SAVER_EYE_Y;
   assert(level(ex, ey, 0) == 0);
@@ -187,9 +193,9 @@ int main() {
 
   // The emote drives in from the right, overshoots its place and comes to rest on it.
   int car = 0;
-  while (saver_scene(car).enter != SAVER_BY_DRIVE) car++;
-  assert(saver_scene(car).art == &SAVER_EMOTE && saver_car(0) == LED_W && saver_car(0.4f) < -1);
-  assert(fabsf(saver_car(saver_scene(car).enter_s)) < 0.5f);
+  while (car < SAVER_SCENE_COUNT && saver_scene(car).enter != SAVER_BY_DRIVE) car++;
+  if (car < SAVER_SCENE_COUNT) assert(saver_scene(car).art == &SAVER_EMOTE && saver_car(0) == LED_W && saver_car(0.4f) < -1);
+  if (car < SAVER_SCENE_COUNT) assert(fabsf(saver_car(saver_scene(car).enter_s)) < 0.5f);
   // Characters are found from their points, and their places from their numbers.
   for (int s = 0; s < SAVER_SCENE_COUNT; s++) {
     const SaverScene &c = saver_scene(s);

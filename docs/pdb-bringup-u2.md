@@ -569,7 +569,7 @@ level, dark before and after):
 - The current is linear in the level: **5.85 mA per colour at full
   level**, 17.6 mA for a white LED, against the 5 and 15 mA assumed so
   far. A white lane would take 5.6 A, the white matrix 45 A instead of
-  38 A. `src/led.h` now uses the measured figure.
+  38 A. `src/hardware/led.h` now uses the measured figure.
 - The rail gave 3.32 A at 4.98 V from the 9 V contract.
 - At level 64 the input was 19.7 W for 16.5 W on the rail. The 3.3 V rail
   is in the difference and U2's current steps by 24 mA, so this is a rough
@@ -1033,7 +1033,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   For bring-up step 2: `p` prints U2's status, the negotiated and the
   measured voltage and current, and the source's PDOs; `r<n>` (for example
   `r2`) asks the source for fixed PDO n. That is the probe's only write to
-  U2. It refuses PPS/AVS and anything above 28 V (`src/pd.h`, checked on the
+  U2. It refuses PPS/AVS and anything above 28 V (`src/hardware/pd.h`, checked on the
   host by `test/test_pd.cpp`; the command is in the file's first lines).
   Each report line carries U2's measured voltage and current and the
   requested voltage, then the 5 V rail's voltage and current from the
@@ -1064,7 +1064,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
 
   `s` prints the microphone's level in nine octave bands (31 Hz to 8 kHz)
   and its strongest frequency, averaged over about a second
-  (`src/spectrum.h`, with its own small FFT, checked by
+  (`src/hardware/spectrum.h`, with its own small FFT, checked by
   `test/test_pd.cpp`).
 
   `c<MHz>` checks the microSD card at that bus clock (`c` alone: 20 MHz;
@@ -1074,13 +1074,18 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   does the same and then writes 1 MB to `probe.bin`, reads it back and
   deletes it. The FAT library of this build has no exFAT, which cards
   above 32 GB are sold with; `host/sdcard.py DEVICE` makes such a card
-  FAT32 on the PC (everything on it is lost), puts `test.bin` on it and
+  FAT32 on the PC (everything on it is lost), puts the files of `sd/` and `test.bin` on it and
   prints the CRC-32 to expect. It works through udisks, without root, and
   needs `mkfs.vfat` (dosfstools) installed; it refuses anything but
   unmounted, removable USB media (`sdcard.py check` runs that rule).
 
+  `F<name> <bytes> <CRC-32>` puts a file on the card in the badge, over USB
+  only; `host/sdput.py` speaks it (ADR 0016). It switches the rail off. After
+  it, and after Doom or a video, `c` works again only after a reset. On
+  cc:8c the three videos took 24 s (2026-12-27).
+
   `f` is not a test but a toy: a little fluid on the matrix
-  (`src/fluid.h`, a particle and pressure-grid model, checked by
+  (`src/effects/fluid.h`, a particle and pressure-grid model, checked by
   `test/test_pd.cpp`: it lies level, and follows a 30 degree tilt). Since
   2026-12-21 it is an app of the badge's mode (`u`, below), and `f` starts
   that mode with the fluid. The accelerometer says which way is down; the
@@ -1098,7 +1103,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   the real LEDs. A picture appears about a second after it is sent: the
   probe takes one command per report.
 
-  `m` is the mascot (`src/mascot.h`, checked by `test/test_pd.cpp`): the
+  `m` is the mascot (`src/effects/mascot.h`, checked by `test/test_pd.cpp`): the
   character of the user's sheet as a bust, drawn 60 times a second from
   layered parts on a canvas of three points per LED. The body is fixed to
   the badge; the head turns on a sprung neck to stay level with the world
@@ -1107,7 +1112,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   drawn from a few numbers that glide between moods: calm, shock (shaken,
   or a bang), strain and panic (tilted far, upside down), dizzy, groove
   (beats of music), drowsy and asleep (left lying). The head's artwork is
-  traced from the sheet by `host/mascot_art.py` into `src/mascot_art.h`;
+  traced from the sheet by `host/mascot_art.py` into `src/art/mascot_art.h`;
   `host/mascot_preview.cpp` and `.py` render it on the PC. It is an app of
   the badge's mode too, and `m` starts that mode with the mascot. The top
   and bottom buttons make it brighter and dimmer (the mode's LIGHT step);
@@ -1115,16 +1120,16 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   2026-12-21, on cc:8c a frame was drawn in 8 ms, while the last one was
   sent, at 60.0 frames a second.
 
-  `u` starts the badge's mode (`src/badge.h`, checked by
+  `u` starts the badge's mode (`src/core/badge.h`, checked by
   `test/test_pd.cpp`, [ADR 0008](adr/0008-badge-mode-menu-and-simulator.md))
   with the app chosen last. In an app the three buttons (SW1, SW2 on
-  GPIO47, SW3, top to bottom) are the app's; the middle one held for 5 s
+  GPIO47, SW3, top to bottom) are the app's; the middle one held for 2.5 s
   opens the menu, with a bar along the top row while it is held. In the
   menu the top and bottom buttons move the cursor and the middle one
-  chooses: the 22 apps under SHOW and PLAY (the README lists them), and
+  chooses: the apps under SHOW and PLAY (the README lists them), and
   under SET, LIGHT (brightness in 8 steps, 4 as each app was tuned) and
   SOUND (whether apps hear the microphone). The menu closes on its own
-  after 15 s. `b<n>` sets the LIGHT step. The choices are kept in NVS. It
+  after 30 s. `b<n>` sets the LIGHT step. The choices are kept in NVS. It
   is refused unless the current now plus 2.8 A (every LED white at 16)
   fits the limit in force. It keeps the rail's hold time from running out,
   checks the rail four times a second and prints a line every second; `o`
@@ -1137,7 +1142,14 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   the rail off again if the mode is refused. The watchdog is paused while a
   console command runs. It is flashed over USB. Not yet run on a board.
 
-  For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
+  `x1` runs the radio to another badge without an app, so without the rail
+  (ADR 0015): a line a second with the other badge's name, the signal both
+  ways, the distance by FTM, the zone, the shared clock and how many FTM
+  sessions failed. Wi-Fi and MEET are off meanwhile, port 23 with them.
+  `x0` ends it. Run on cc:8c on 2026-12-27 without another badge: it starts
+  with 97 kB of internal RAM left and gives the radio back to Wi-Fi and MEET.
+
+  For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/hardware/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together
   by the LCD_CAM peripheral (see "All eight lanes"; until 16:39 it was
   DATA1 alone through the RMT peripheral). `w<n>` shows all lanes white at

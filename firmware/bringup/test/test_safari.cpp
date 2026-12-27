@@ -1,11 +1,11 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_safari test/test_safari.cpp && /tmp/test_safari
-// The photo safari (src/app_safari.h) on the host: looking round with the
+// The photo safari (src/apps/app_safari.h) on the host: looking round with the
 // gyroscope and the buttons, what a photo scores, a roll and its result.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
-#include "badge_app.h"
-#include "app_safari.h"
+#include "core/badge_app.h"
+#include "apps/app_safari.h"
 
 static SafariApp app;
 static uint8_t grb[LANES][LANE_LEDS * 3];

@@ -1,15 +1,16 @@
-"""Prepare a microSD card for the probe's 'c' command: sdcard.py DEVICE
+"""Prepare a microSD card for a badge: sdcard.py DEVICE
 
 Makes one FAT32 partition on DEVICE (for example /dev/sdc: EVERYTHING ON IT
-IS LOST), puts test.bin on it (4 MB of fixed pseudo-random bytes) and prints
-the CRC-32 the probe must report for that file. It goes through udisks, so a
+IS LOST), puts the files of sd/ (the videos) and test.bin on it (4 MB of fixed
+pseudo-random bytes) and prints the CRC-32 the probe must report for test.bin. It goes through udisks, so a
 card in a USB reader needs no root; mkfs.vfat (dosfstools) must be
 installed. Refuses anything but unmounted, removable USB media of at most
 512 GB.
 
     python3 sdcard.py check        # the refusal rules, without a card
 """
-import json, random, re, subprocess, sys, zlib
+import json, random, re, shutil, subprocess, sys, zlib
+from pathlib import Path
 
 TEST_BYTES, SEED = 4 << 20, 1
 
@@ -45,6 +46,8 @@ def main(path):
     data = random.Random(SEED).randbytes(TEST_BYTES)
     with open(where + "/test.bin", "wb") as f:
         f.write(data)
+    for file in sorted((Path(__file__).resolve().parent.parent / "sd").glob("*.*")):
+        shutil.copyfile(file, f"{where}/{file.name}")
     run("udisksctl", "unmount", "-b", partition)  # flushes
     print(f"{partition}: test.bin, {TEST_BYTES} bytes, CRC-32 {zlib.crc32(data):08X}. The card can come out.")
 

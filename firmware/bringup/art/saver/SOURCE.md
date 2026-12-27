@@ -1,6 +1,6 @@
 # Where the screen saver's pictures come from
 
-`host/saver_art.py` turns these into `src/saver_art.h`. All but `iron.svg` retrieved 2026-12-21.
+`host/saver_art.py` turns these into `src/art/saver_art.h`. All but `iron.svg` retrieved 2026-12-21.
 
 ## 40C3 logo: `40C3_Logo_0.svg`
 

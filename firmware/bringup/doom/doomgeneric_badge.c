@@ -1,6 +1,6 @@
 // The badge's platform layer for doomgeneric (GPL-2.0-or-later), which
 // doom/doom.py fetches and builds into the badge firmware. Its other side is
-// src/app_doom.h, the app, which declares these doom_badge_* functions.
+// src/apps/app_doom.h, the app, which declares these doom_badge_* functions.
 //
 // The engine runs while its caller waits: doom_badge_tick() runs exactly one
 // game tic (1/35 s) and draws it. Its clock is the count of those tics, so it
@@ -145,7 +145,7 @@ void doom_badge_key(int down, int key) {
 
 const char *doom_badge_error(void) { return error; }
 
-// What the buttons should mean now: see DOOM_* in src/app_doom.h.
+// What the buttons should mean now: see DOOM_* in src/apps/app_doom.h.
 int doom_badge_mode(void) {
   if (!running) return error[0] ? 1 : 0;
   if (messageToPrint) return 2;

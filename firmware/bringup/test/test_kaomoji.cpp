@@ -1,33 +1,36 @@
 // g++ -std=c++17 -O2 -Isrc -o /tmp/test_kaomoji test/test_kaomoji.cpp && /tmp/test_kaomoji
-// Host check of src/app_kaomoji.h: the faces for the mascot's moods, the pokes, the colour
+// Host check of src/apps/app_kaomoji.h: the faces for the mascot's moods, the pokes, the colour
 // themes, the change from one face to the next, and never above LED_MAX_LEVEL.
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include "badge_app.h"
-#include "app_kaomoji.h"
+#include "core/badge_app.h"
+#include "apps/app_kaomoji.h"
 
 static KaoApp a;
 static BadgeGrb grb;
 static uint16_t best;
 static float acc[3] = {0, 1, 0}, light = 1;
 static float sound[267];
-static int sound_n, lit;
+static int sound_n, lit;  // lit: the levels above 0 under the name, so the face's
 
 static void step(uint8_t pressed = 0) {
   BadgeFrame f = {1 / 60.0f, {acc[0], acc[1], acc[2]}, {0, 0, 0}, sound_n ? sound : nullptr, sound_n, pressed, pressed, light, &best, 0};
   kaomoji_app_frame(&a, f, grb);
   lit = 0;
   for (int lane = 0; lane < LANES; lane++)
-    for (int i = 0; i < LANE_LEDS * 3; i++) assert(grb[lane][i] <= LED_MAX_LEVEL), lit += grb[lane][i] > 0;
+    for (int i = 0; i < LANE_LEDS * 3; i++) assert(grb[lane][i] <= LED_MAX_LEVEL);
+  for (int y = SAVER_TOP; y < LED_H; y++)
+    for (int x = 0; x < LED_W; x++)
+      for (int c = 0; c < 3; c++) lit += led_pixel(grb, x, y)[c] > 0;
 }
 static void steps(int n) {
   for (int i = 0; i < n; i++) step();
 }
-static int colour(int c) {  // the summed levels of red (0), green (1) or blue (2)
+static int colour(int c) {  // the summed levels of red (0), green (1) or blue (2) under the name
   int sum = 0;
-  for (int y = 0; y < LED_H; y++)
+  for (int y = SAVER_TOP; y < LED_H; y++)
     for (int x = 0; x < LED_W; x++) sum += led_pixel(grb, x, y)[c == 0 ? 1 : c == 1 ? 0 : 2];
   return sum;
 }

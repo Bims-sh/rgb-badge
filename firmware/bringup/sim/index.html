@@ -45,7 +45,7 @@
 </style>
 </head>
 <body>
-<header><h1>BADGE SIMULATOR</h1><span>src/badge.h as WebAssembly: the same code the badge runs</span></header>
+<header><h1>BADGE SIMULATOR</h1><span>src/core/badge.h as WebAssembly: the same code the badge runs</span></header>
 <main>
   <section>
     <div class="stage" id="stage">
@@ -69,7 +69,7 @@
       </div>
     </div>
     <div id="status">loading…</div>
-    <div class="keys">Keys: ↑ top, Enter/Space middle (hold 5 s for the menu), ↓ bottom, Q/E tilt. Drag the LEDs to turn the badge (the gyroscope).</div>
+    <div class="keys">Keys: ↑ top, Enter/Space middle (hold 2.5 s for the menu), ↓ bottom, Q/E tilt. Drag the LEDs to turn the badge (the gyroscope).</div>
   </section>
   <section class="editor">
     <div class="row">
@@ -114,6 +114,12 @@ async function load() {
   const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), WASI);
   const next = instance.exports;
   next._initialize();
+  for (const name of await (await fetch("/sd")).json()) {  // the card's files
+    const bytes = new Uint8Array(await (await fetch("/sd/" + name)).arrayBuffer());
+    new Uint8Array(next.memory.buffer, next.file_name(), 16).set(new TextEncoder().encode(name + "\0"));
+    const at = next.file_add(bytes.length);  // may move the memory
+    new Uint8Array(next.memory.buffer, at, bytes.length).set(bytes);
+  }
   next.begin(sim ? sim.app() : 0);  // a rebuild keeps the app that was running
   sim = next;
   return true;
@@ -246,8 +252,8 @@ addEventListener("keydown", (e) => {
 (async () => {
   const files = await (await fetch("/files")).json();
   $("file").innerHTML = files.map((f) => `<option>${f}</option>`).join("");
-  $("file").value = "src/badge.h";
-  await open("src/badge.h");
+  $("file").value = "src/core/badge.h";
+  await open("src/core/badge.h");
   setTilt(0);
   if (await load()) log("Ready. Edit a file and Save & run, or Upload to badge to flash the badge build.");
   requestAnimationFrame(tick);

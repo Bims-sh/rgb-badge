@@ -3,8 +3,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "badge_app.h"
-#include "app_snake.h"
+#include "core/badge_app.h"
+#include "apps/app_snake.h"
 
 static SnakeApp a;
 static BadgeGrb grb;

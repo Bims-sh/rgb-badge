@@ -4,8 +4,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "badge_app.h"
-#include "app_blend.h"
+#include "core/badge_app.h"
+#include "apps/app_blend.h"
 
 static BlendApp a;
 static BadgeGrb grb;

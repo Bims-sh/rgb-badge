@@ -30,7 +30,7 @@ Options 2 and 4. `firmware/bringup/doom/doom.py`, a PlatformIO post-script of
 `.pio/doomgeneric`, applies `doom/doomgeneric.patch` (seven arrays and two
 tables, 231 kB, from internal RAM to the zone) and links the engine with
 `doom/doomgeneric_badge.c`, the badge's backend, as one library. The env
-defines `BADGE_DOOM`; without it `src/app_doom.h` only shows BADGE ONLY, so
+defines `BADGE_DOOM`; without it `src/apps/app_doom.h` only shows BADGE ONLY, so
 the host tests and the simulator need no engine. The link wraps `I_Error`
 (back to the app, which shows the message) and the screen wipe (it would
 block for a second). The engine runs one tic per call on a task with a

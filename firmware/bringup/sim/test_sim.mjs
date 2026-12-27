@@ -50,13 +50,24 @@ try {
   });
   const MASCOT = names.indexOf("MASCOT"), FLUID = names.indexOf("FLUID");
   assert.ok(MASCOT >= 0 && FLUID >= 0, names.join(" "));
+  for (const name of await (await fetch(base + "/sd")).json()) {  // the card's files
+    const bytes = new Uint8Array(await (await fetch(base + "/sd/" + name)).arrayBuffer());
+    new Uint8Array(sim.memory.buffer, sim.file_name(), 16).set(new TextEncoder().encode(name + "\0"));
+    const at = sim.file_add(bytes.length);  // may move the memory
+    new Uint8Array(sim.memory.buffer, at, bytes.length).set(bytes);
+  }
+  // A video from the card: Bad Apple is white somewhere in its first minute.
+  assert.equal(sim.begin(names.indexOf("BADAPPLE")), 1);
+  let shown = 0;
+  for (let s = 0; s < 60 && shown < 500; s++) shown = lit(leds(0, 60), 0, 64);
+  assert.ok(shown >= 500, "Bad Apple plays");
   assert.equal(sim.begin(MASCOT), 1);
   let px = leds(0, 60);
   assert.ok(lit(px, 0, 64) > 300, "the mascot shows");
   assert.ok(Math.max(...px) <= 16, "nothing above level 16");
   leds(2, 5 * 60 + 2);
   leds(0);
-  assert.equal(sim.menu_open(), 1, "middle held 5 s opens the menu");
+  assert.equal(sim.menu_open(), 1, "middle held 2.5 s opens the menu");
   // Down the menu to the fluid (the cursor skips the headings), and choose it.
   for (let i = 0; i < 40 && sim.menu_line() !== sim.app_line(FLUID); i++) leds(4), leds(0);
   leds(2), leds(0);
@@ -68,10 +79,10 @@ try {
 
   // The files: the badge's sources, never the Wi-Fi secret.
   const files = await (await fetch(base + "/files")).json();
-  assert.ok(files.includes("src/badge.h") && files.includes("sim/sim.cpp"));
+  assert.ok(files.includes("src/core/badge.h") && files.includes("sim/sim.cpp"));
   assert.ok(!files.some((f) => f.includes("wifi_secret")));
   assert.equal((await fetch(base + "/file?name=src/wifi_secret.h")).status, 404);
-  assert.equal((await fetch(base + "/file?name=../src/badge.h")).status, 404);
+  assert.equal((await fetch(base + "/file?name=../src/core/badge.h")).status, 404);
   assert.equal((await post("/file?name=src/wifi_secret.h", "x")).status, 404);
 
   // The guards: a POST without the header, a request for another Host.

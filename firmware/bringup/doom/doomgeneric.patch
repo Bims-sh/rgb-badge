@@ -246,6 +246,19 @@ index 256a5eb..c4dc4a8 100644
  extern vissprite_t*	vissprite_p;
  extern vissprite_t	vsprsortedhead;
  
+diff --git a/doomgeneric/statdump.c b/doomgeneric/statdump.c
+index 7afe3f3..766a309 100644
+--- a/doomgeneric/statdump.c
++++ b/doomgeneric/statdump.c
+@@ -53,7 +53,7 @@ static const char *player_colors[] =
+ 
+ // Array of end-of-level statistics that have been captured.
+ 
+-#define MAX_CAPTURES 32
++#define MAX_CAPTURES 1  // badge: for -statdump, which it has not
+ static wbstartstruct_t captured_stats[MAX_CAPTURES];
+ static int num_captured_stats = 0;
+ 
 diff --git a/doomgeneric/z_zone.c b/doomgeneric/z_zone.c
 index 16da22b..9edd31e 100644
 --- a/doomgeneric/z_zone.c
