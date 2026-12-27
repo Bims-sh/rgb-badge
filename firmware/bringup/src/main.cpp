@@ -9,6 +9,9 @@
 #include <math.h>
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include <esp_mac.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
 #include <esp_heap_caps.h>
 #include <esp_lcd_io_i80.h>
 #include <esp_lcd_panel_io.h>
@@ -41,11 +44,13 @@
 static void rail_off(const char *why);
 static WiFiServer server(23);
 static Badge ui;  // the badge's mode (see ui_frame())
-// Wi-Fi: the bench build always, the BADGE build while the menu's WIFI line is on.
+static bool link_wanted();
+// Wi-Fi: the bench build always, the BADGE build while the menu's WIFI line is on. Never while an app
+// talks to another badge: that needs the radio on its own channel.
 #ifdef BADGE
-static bool wifi_wanted() { return ui.set.wifi; }
+static bool wifi_wanted() { return ui.set.wifi && !link_wanted(); }
 #else
-static bool wifi_wanted() { return true; }
+static bool wifi_wanted() { return !link_wanted(); }
 #endif
 static struct Console : Stream {
   WiFiClient net;
@@ -986,6 +991,128 @@ static const float MATRIX_ACC_X = 1, MATRIX_ACC_Y = 1;
 static Preferences settings;
 static BadgeSettings ui_saved;
 
+// The radio to another badge (src/link.h, docs/adr/0012): packets by ESP-NOW
+// broadcast, the distance by FTM. FTM is answered by an access point, so each
+// badge has one, hidden and with a random password: nobody is meant to join.
+// ESP-NOW and FTM hand over what they get on other tasks; link_queue brings it
+// to the loop.
+static const int LINK_CHANNEL = 6;
+static const uint32_t LINK_RANGE_MS = 300;
+static const uint8_t LINK_ALL[6] = {255, 255, 255, 255, 255, 255};
+struct LinkEvent {
+  uint32_t at, cm;  // cm: a distance, UINT32_MAX if measuring failed; only if there is no packet
+  int rssi;
+  bool packet;
+  uint8_t bytes[sizeof(LinkPacket)];
+};
+static Link link_state;
+static QueueHandle_t link_queue;
+static bool link_up, link_bench;  // link_bench: switched on from the console, without an app
+static uint32_t link_ranges, link_range_fails;
+
+static bool link_wanted() { return link_bench || (ui_on && BADGE_APPS[ui.set.app].link); }
+
+static void link_close() {
+  esp_now_deinit();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  link_up = false;
+  con.println("link: off");
+}
+
+static bool link_open() {
+  if (!link_queue) {
+    if (!(link_queue = xQueueCreate(16, sizeof(LinkEvent)))) return false;
+    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+      LinkEvent e = {millis(), info.wifi_ftm_report.status == FTM_STATUS_SUCCESS ? info.wifi_ftm_report.dist_est : UINT32_MAX, 0, false, {}};
+      esp_wifi_ftm_get_report(NULL, 0);  // frees it
+      xQueueSend(link_queue, &e, 0);
+    }, ARDUINO_EVENT_WIFI_FTM_REPORT);
+  }
+  xQueueReset(link_queue);
+  char name[16], pass[24];
+  uint8_t mac[6], ap[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA), esp_read_mac(ap, ESP_MAC_WIFI_SOFTAP);
+  snprintf(name, sizeof name, "badge-%02x%02x", mac[4], mac[5]);
+  snprintf(pass, sizeof pass, "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+  esp_now_peer_info_t all = {};
+  memcpy(all.peer_addr, LINK_ALL, 6), all.ifidx = WIFI_IF_STA;
+  link_up = WiFi.mode(WIFI_AP_STA) && WiFi.softAP(name, pass, LINK_CHANNEL, 1, 1, true) && esp_now_init() == ESP_OK && esp_now_add_peer(&all) == ESP_OK &&
+            esp_now_register_recv_cb([](const esp_now_recv_info_t *info, const uint8_t *bytes, int n) {
+              LinkEvent e = {millis(), 0, info->rx_ctrl->rssi, true, {}};
+              if (n != sizeof e.bytes) return;
+              memcpy(e.bytes, bytes, n);
+              xQueueSend(link_queue, &e, 0);
+            }) == ESP_OK;
+  if (!link_up) {
+    link_close();
+    con.println("link: the radio did NOT start");
+    return false;
+  }
+  WiFi.setSleep(false);
+  link_begin(link_state, (uint32_t)mac[2] << 24 | mac[3] << 16 | mac[4] << 8 | mac[5], ap);
+  con.printf("link: on, %s, channel %d, %u kB internal RAM left\n", link_name(link_state.id), LINK_CHANNEL,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1000));
+  return true;
+}
+
+// Call often, after net_poll(), which has let go of the radio by then.
+static void link_poll() {
+  static uint32_t retry_at, send_at, self_at, range_at;
+  static bool ranging;
+  if (!link_wanted()) return;
+  if (!link_up) {
+    if ((int32_t)(millis() - retry_at) < 0) return;
+    retry_at = millis() + 5000, ranging = false;
+    if (!link_open()) return;
+  }
+  Link &l = link_state;
+  l.now = millis();
+  for (LinkEvent e; xQueueReceive(link_queue, &e, 0);) {
+    if (e.packet) {
+      link_receive(l, e.bytes, sizeof e.bytes, e.rssi, e.at);
+    } else {
+      ranging = false, link_ranges++, link_range_fails += e.cm == UINT32_MAX;
+      if (link_measures(l)) link_range(l, e.cm, e.at);
+    }
+  }
+  if (l.now - self_at >= 1000) {
+    self_at = l.now;
+    double volts, amps, tmp[2];
+    if (rail_read(volts, amps, tmp)) l.out.temp = (uint8_t)constrain(tmp[0], 0, 255), l.out.watts = (uint8_t)constrain(volts * amps + 0.5, 0, 255);
+    l.out.volts = (uint8_t)constrain((pd_contract_mv() + 500) / 1000, 0, 255);
+  }
+  if (l.out.app && l.now - send_at >= LINK_SEND_MS) {
+    send_at = l.now, l.out.clock = link_clock(l);
+    esp_now_send(LINK_ALL, (const uint8_t *)&l.out, sizeof l.out);
+  }
+  if (link_measures(l) && l.now - range_at >= (ranging ? 3000 : LINK_RANGE_MS)) {  // an answer that never came is given up on
+    range_at = l.now;
+    wifi_ftm_initiator_cfg_t cfg = {};
+    memcpy(cfg.resp_mac, l.in.ap, 6);
+    cfg.channel = LINK_CHANNEL, cfg.frm_count = 16, cfg.burst_period = 2, cfg.use_get_report_api = true;
+    if (ranging) esp_wifi_ftm_end_session();
+    ranging = esp_wifi_ftm_initiate_session(&cfg) == ESP_OK;
+    if (!ranging) link_ranges++, link_range_fails++;
+  }
+}
+
+// 'x1': the link without an app, so without the LEDs or a power bank. A line a second: what RADAR shows, for trying distances.
+static void link_report() {
+  static uint32_t line_at;
+  Link &l = link_state;
+  const float still[3] = {0, 1, 0};
+  if (!link_up) return;
+  l.now = millis();
+  link_tick(l, LINK_RADAR, still, false);
+  if (l.now - line_at < 1000) return;
+  line_at = l.now;
+  if (!link_here(l)) return (void)con.printf("link: %s hears nobody\n", link_name(l.id));
+  con.printf("link: %s hears %s at %.0f dBm, is heard at %d dBm, ", link_name(l.id), link_name(l.in.id), l.rssi, l.in.to == l.id ? l.in.heard : 0);
+  if (link_ranged(l)) con.printf("%.2f m (raw %.2f), ", link_metres(l), l.raw / 100.0);
+  con.printf("%s, clock %lu, FTM %lu, %lu failed\n", LINK_ZONES[l.zone], (unsigned long)link_clock(l), (unsigned long)link_ranges, (unsigned long)link_range_fails);
+}
+
 // Memory for the apps: in internal RAM if asked and if that leaves enough
 // for the frame's DMA buffer (30 kB, taken at the first frame) and Wi-Fi,
 // else in PSRAM. The BADGE build carries Doom's engine (69 kB): with the
@@ -993,7 +1120,7 @@ static BadgeSettings ui_saved;
 // back less. Wi-Fi switched on later, over an app in internal RAM, has that
 // much less to start with.
 void *badge_alloc(size_t bytes, bool fast) {
-  size_t reserve = wifi_wanted() ? 70000 : 40000;
+  size_t reserve = wifi_wanted() || BADGE_APPS[ui.set.app].link ? 70000 : 40000;
   void *p = fast && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > bytes + reserve ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL) : nullptr;
   return p ? p : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 }
@@ -1040,6 +1167,7 @@ static void ui_frame() {
   static bool streaming;
   bool fresh = stream_at && millis() - stream_at < 2000;
   if (fresh) in.picture = stream_picture;
+  if (link_up) in.link = &link_state, link_state.now = millis();
   if (fresh && !streaming && BADGE_APPS[ui.set.app].frame != APP_STREAM.frame) badge_choose(ui, badge_app_index("STREAM"));
   streaming = fresh;
   for (int i = 0; i < in.sound_n; i++) samples[i] = (mic_buf[2 * i] >> 8) / 8388608.0f;
@@ -1150,7 +1278,9 @@ void setup() {
 }
 
 void loop() {
+  if (link_up && !link_wanted()) link_close();
   net_poll();
+  link_poll();
   int cmd = con.read();
 #ifdef BADGE
   if (cmd > 0) disableLoopWDT();  // some bench commands block for seconds (d, q, c)
@@ -1189,6 +1319,8 @@ void loop() {
     con.printf("badge: light %d of %d\n", ui.set.brightness, BADGE_LEVELS);
   } else if (cmd == 'n') {
     ui.set.wifi = con.parseInt() != 0;
+  } else if (cmd == 'x') {
+    link_bench = con.parseInt() != 0;
   } else if (cmd == 'g') {
     mascot_gamma = constrain(con.parseInt() / 10.0f, 1.0f, 3.0f);
     con.printf("badge: mascot gamma %.1f\n", mascot_gamma);
@@ -1209,6 +1341,7 @@ void loop() {
   }
 #endif
   if (ui_on) return ui_frame();
+  if (link_bench) return link_report();
   con.printf("t=%6lums", millis());
   scan(con);
   idle_bus_report();

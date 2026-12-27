@@ -112,12 +112,14 @@ The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badg
 |---|---|---|
 | SAVER | The name badge: CAESAR stands at the top at all times. Under it, scene follows scene, each with its own way in: All-Chat's ∞ with its colour snake (swirling in as LED particles) and its motto (scrolling up like chat), a smoking soldering iron that solders the words SOLDER WITH ME!, the official 40C3 logo (CC0, from the [40C3 style guide](https://events.ccc.de/congress/2026/infos/styleguide/)) with an eye that looks around and blinks (swirling in) and its motto (typed), and one of Caesar's emotes, which drives into frame and off again. `host/saver_art.py` converts `art/saver/` into `src/saver_art.h`; the name and the scenes are in `src/app_saver.h`. | previous scene / pause / next scene |
 | MASCOT | Caesar's character as a bust that reacts to tilt, shaking and sound | brighter / – / dimmer |
-| KAOMOJI | Big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
+| KAOMOJI | CAESAR at the top, and under it big text faces driven by the mascot's moods: calm, shock, panic, dizzy, dancing to beats, asleep | cheer it up / colour theme / annoy it |
 | FLUID | Water that stays level with the world | pour in / – / let out |
 | BADAPPLE | Bad Apple!! sideways (top edge to the left), 4 greys, 30 fps, from flash (`host/badapple_art.py`) | back 10 s / pause / forward 10 s |
 | DOOMDEMO | 80 s of Doom's own demo, recorded at 35 fps in colour, sideways (`host/doomdemo_record.py`) | back 10 s / pause / forward 10 s |
 | CRYSIS | The first 48 s of a Crysis recording, in colour, sideways. `host/clip_art.py VIDEO NAME [START_S [SECONDS [FPS]]]` turns any video into such a header (the recording itself is not in the repo) | back 10 s / pause / forward 10 s |
 | STREAM | Pictures streamed from a PC over Wi-Fi (`host/stream.py`, see [Streaming](#streaming)); the badge switches to it when a stream starts | – |
+| RADAR | The other badge: how near it is, its signal, whether it comes or goes, and what it says about itself; greets it when it comes into range ([Two badges](#two-badges)) | – / picture or numbers / – |
+| SYNC | A light show that badges near each other do in step, side by side as one wide picture; a change on one spreads to the other | next pattern / colours / swap left and right |
 | JUMP | A goo blob bouncing up the Bilu-Factory's pipes; steered by tilt, or by the buttons | left / tilt or buttons (start screen) / right |
 | FLAP | A goo droplet through steam pipes, sideways; a sharp upward jerk can flap too | motion on/off (start screen) / flap / – |
 | REACT | Reaction test: the colour changes after a random wait, first press wins; two players or one | player 1 / one or two players / player 2 |
@@ -133,8 +135,10 @@ The apps, one header each (`src/app_<name>.h`, listed in `src/apps.h`; `src/badg
 | MAZE | Tilt a ball through generated mazes against the clock; holes from level 3 | start |
 | DEFEND | Spam bots march on the chat and the All-Chat ∞ shoots back; shields, raids, waves | left / fire / right |
 | SNAKE | A goo snake that grows as it eats; walls end it | turn left / tilt on or off (start screen) / turn right |
+| DUEL | Rock, paper, scissors against another badge, first to two rounds ([Two badges](#two-badges)) | rock / paper, and start / scissors |
+| TAG | One badge hunts the other; a touch swaps the roles. After 60 s the one that was it for less time wins | – / start / – |
 
-Every app has its own host test, `test/test_<name>.cpp` (the videos share `test/test_video.cpp`), and `test/test_pd.cpp` runs every app through 20 s of every input and prints how long a frame takes on the PC; the badge takes about 90 times as long.
+Every app has its own host test, `test/test_<name>.cpp` (the videos share `test/test_video.cpp`, the apps for two badges `test/test_link.cpp`), and `test/test_pd.cpp` runs every app through 20 s of every input and prints how long a frame takes on the PC; the badge takes about 90 times as long.
 
 ```bash
 cd firmware/bringup
@@ -142,6 +146,15 @@ pio run -e badge -t upload   # flash the badge over USB (a PC gives 5 V only, so
 PLATFORMIO_UPLOAD_FLAGS=--auth=OTA_PASS pio run -e badge -t upload --upload-port ADDRESS   # over Wi-Fi, once WIFI is ON
 for t in test/test_*.cpp; do g++ -std=c++17 -O2 -Isrc -o /tmp/t "$t" && /tmp/t || break; done   # every host test
 ```
+
+#### Two badges
+
+RADAR, SYNC, DUEL and TAG talk to another badge that runs the same app (RADAR sees one in any of the four). They need no network: the badges talk directly over the Wi-Fi radio, so a badge leaves its Wi-Fi network while one of these apps runs, and takes no OTA update or stream until it is left ([ADR 0012](docs/adr/0012-two-badges.md)).
+
+- To start DUEL or TAG, knock the badges together, or press both middle buttons within 2.5 s.
+- The distance comes from the radio's time of flight and is good to a metre or two at best. The radio cannot tell the direction. Knock the badges together once in RADAR to set the distance to 0; each badge keeps that.
+- How near counts as TOUCH, CLOSE and ROOM is set by `LINK_ZONE_DBM` and `LINK_ZONE_M` in `src/link.h`. These are first guesses, not yet tried on the badges.
+- `x1` on the USB console runs the radio without an app and prints a line a second, for trying distances without a power bank; `x0` ends it.
 
 #### Streaming
 

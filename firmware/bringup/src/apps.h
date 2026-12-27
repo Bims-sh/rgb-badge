@@ -25,6 +25,11 @@
 #include "app_maze.h"
 #include "app_defend.h"
 #include "app_snake.h"
+#include "app_radar.h"
+#include "app_sync.h"
+#include "app_duel.h"
+#include "app_tag.h"
 
-const BadgeApp BADGE_APPS[] = {APP_SAVER, APP_MASCOT, APP_KAOMOJI, APP_FLUID, APP_BADAPPLE, APP_DOOMDEMO, APP_CRYSIS, APP_STREAM, APP_JUMP, APP_FLAP, APP_REACT, APP_DODGE, APP_TOWER, APP_SAFARI, APP_DOOM, APP_ECHO, APP_BLEND, APP_CROSS, APP_DASH, APP_QUEST, APP_MAZE, APP_DEFEND, APP_SNAKE};
+const BadgeApp BADGE_APPS[] = {APP_SAVER, APP_MASCOT, APP_KAOMOJI, APP_FLUID, APP_BADAPPLE, APP_DOOMDEMO, APP_CRYSIS, APP_STREAM, APP_JUMP, APP_FLAP, APP_REACT, APP_DODGE, APP_TOWER, APP_SAFARI, APP_DOOM, APP_ECHO, APP_BLEND, APP_CROSS, APP_DASH, APP_QUEST, APP_MAZE, APP_DEFEND, APP_SNAKE,
+                               APP_RADAR, APP_SYNC, APP_DUEL, APP_TAG};  // new ones at the end: best scores are stored by index
 constexpr int BADGE_APP_COUNT = sizeof BADGE_APPS / sizeof *BADGE_APPS;

@@ -22,6 +22,8 @@
 #include <string.h>
 #include "led.h"
 
+struct Link;  // link.h: the other badge
+
 typedef uint8_t BadgeGrb[LANES][LANE_LEDS * 3];  // a frame: green, red, blue per LED, lane by lane (led.h)
 
 enum : uint8_t { BADGE_TOP = 1, BADGE_MIDDLE = 2, BADGE_BOTTOM = 4 };
@@ -38,6 +40,7 @@ struct BadgeInput {
   // A picture streamed from a PC (host/stream.py), or null: LED levels, red,
   // green, blue for each of the 40 x 64 LEDs, row by row from the top left.
   const uint8_t *picture = nullptr;
+  Link *link = nullptr;  // the radio to another badge, its `now` set; null without one
 };
 
 // What an app gets each frame.
@@ -55,6 +58,7 @@ struct BadgeFrame {
   uint16_t *best;      // this app's best score, kept over power cycles; 0 at first
   int8_t light_step;   // the app may set it: +1 one LIGHT step brighter, -1 dimmer
   const uint8_t *picture = nullptr;  // as in BadgeInput
+  Link *link = nullptr;  // the other badge, for an app with BadgeApp::link; null without a radio
 };
 
 enum : uint8_t { BADGE_SHOW, BADGE_PLAY };  // the menu's two groups
@@ -66,6 +70,7 @@ struct BadgeApp {
   bool fast;         // the state in internal RAM if it can be spared (PSRAM is much slower)
   void (*start)(void *state, uint32_t seed);  // may be null
   void (*frame)(void *state, BadgeFrame &f, BadgeGrb grb);
+  uint8_t link = 0;  // LINK_* (link.h) if it talks to another badge: the radio is that link's while it runs
 };
 
 // A 3 by 5 font, capitals, digits and a few signs: one octal digit per row,

@@ -1121,7 +1121,7 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   GPIO47, SW3, top to bottom) are the app's; the middle one held for 5 s
   opens the menu, with a bar along the top row while it is held. In the
   menu the top and bottom buttons move the cursor and the middle one
-  chooses: the 22 apps under SHOW and PLAY (the README lists them), and
+  chooses: the apps under SHOW and PLAY (the README lists them), and
   under SET, LIGHT (brightness in 8 steps, 4 as each app was tuned) and
   SOUND (whether apps hear the microphone). The menu closes on its own
   after 15 s. `b<n>` sets the LIGHT step. The choices are kept in NVS. It
@@ -1136,6 +1136,12 @@ C. **Decide the fix.** If A and B hold, the PDB needs the shifter: a bodge
   `i` stops that until `u`). It waits for 9 V measured on VBUS, and switches
   the rail off again if the mode is refused. The watchdog is paused while a
   console command runs. It is flashed over USB. Not yet run on a board.
+
+  `x1` runs the radio to another badge without an app, so without the rail
+  (ADR 0012): a line a second with the other badge's name, the signal both
+  ways, the distance by FTM, the zone, the shared clock and how many FTM
+  sessions failed. Wi-Fi is off meanwhile, port 23 with it. `x0` ends it.
+  Not yet run on a board.
 
   For bring-up step 4, on cc:8c since 2026-12-19 16:40 (`src/led.h`, also
   checked by `test/test_pd.cpp`): all eight data lines are driven together

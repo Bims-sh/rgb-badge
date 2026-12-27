@@ -8,6 +8,7 @@
 #pragma once
 #include "apps.h"
 #include "badge_app.h"
+#include "link.h"
 
 // Memory for an app's state, from the platform. fast: internal RAM if it
 // can be spared.
@@ -219,6 +220,11 @@ inline void badge_frame(Badge &b, const BadgeInput &in, BadgeGrb grb) {
     BadgeFrame f = {dt, {in.acc[0], in.acc[1], in.acc[2]}, {in.gyro[0], in.gyro[1], in.gyro[2]},
                     b.set.sound ? in.sound : nullptr, b.set.sound ? in.sound_n : 0, (uint8_t)(in.buttons & ~b.swallow),
                     pressed, badge_scale(b), &b.set.best[b.set.app], 0, in.picture};
+    if (in.link && BADGE_APPS[b.set.app].link) {
+      f.link = in.link;
+      f.link->zero = b.set.best[badge_app_index("RADAR")];  // RADAR keeps the distance's zero there
+      link_tick(*f.link, BADGE_APPS[b.set.app].link, f.acc, f.pressed & BADGE_MIDDLE);
+    }
     BADGE_APPS[b.set.app].frame(b.state, f, grb);
     int level = b.set.brightness + (f.light_step > 0) - (f.light_step < 0);
     b.set.brightness = level < 1 ? 1 : level > BADGE_LEVELS ? BADGE_LEVELS : level;
